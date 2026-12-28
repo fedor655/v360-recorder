@@ -1,0 +1,19 @@
+[Unit]
+Description=IP camera: round-the-clock recording and web site (port 5001)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# Adjust the user and the folders to your server.
+User=server
+WorkingDirectory=/home/server/v360-recorder
+ExecStart=/usr/bin/python3 -u app.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/server/v360-recorder /srv/camera-archive
+
+[Install]
+WantedBy=multi-user.target

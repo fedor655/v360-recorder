@@ -1,0 +1,12 @@
+{
+  "name": "Двор",
+  "did": "XXXX-000000-XXXXX",
+  "servers": "СТРОКА_СЕРВЕРОВ_ИЗ_ПРИЛОЖЕНИЯ",
+  "key": "КЛЮЧ_КАМЕРЫ",
+  "quality": "high",
+  "archive": "/srv/camera-archive",
+  "keep_days": 31,
+  "keep_free_gb": 80,
+  "port": 5001,
+  "people": {}
+}
