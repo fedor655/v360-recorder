@@ -8,9 +8,10 @@ from camera import VOICE_PACKET, VOICE_STEP
 from ppcs import PpcsError
 
 log = logging.getLogger("voice")
-AHEAD = 3  # packets to gather before starting, so that small delays on the way are not heard
-LONGEST_DELAY = 50  # packets; older ones are dropped, or the voice would lag more and more
+AHEAD = 2  # packets to gather before starting, so that small delays on the way are not heard
+LONGEST_DELAY = 20  # packets; older ones are dropped, or the voice would lag more and more
 SILENCE = 1.5  # seconds without a voice that end the talk
+QUIET = b"\xd5"  # silence in A-law
 
 
 class Busy(Exception):
@@ -62,6 +63,9 @@ class _Talk(threading.Thread):
 
     def finish(self):
         with self._ready:
+            if self._rest:  # the last sound of a word must not be lost
+                self._packets.append(self._rest.ljust(VOICE_PACKET, QUIET))
+                self._rest = b""
             self._ending = True
             self._ready.notify()
 

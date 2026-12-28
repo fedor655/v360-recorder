@@ -21,7 +21,7 @@ VIDEO, VIDEO_AND_AUDIO = 0, 2
 DIRECTIONS = {"stop": 0, "up": 1, "down": 2, "left": 3, "right": 6}  # it ignores the diagonal ones
 SPEED, UNTIL_STOPPED = 8, 3
 SOUND_MARK = 428_216_306
-VOICE_PACKET, VOICE_STEP = 320, 0.04  # bytes of A-law, seconds
+VOICE_PACKET, VOICE_STEP = 960, 0.12  # bytes of A-law, seconds; the same as the vendor's app
 
 Frame = collections.namedtuple("Frame", "kind pts count viewers codec data")
 
@@ -111,12 +111,12 @@ class Camera:
     # --- voice -------------------------------------------------------------
 
     def start_voice(self):
-        reply = self.ask(SPEAKER_ON, struct.pack("<4I", 0, ALAW, VOICE_PACKET, 0), SPEAKER_ON, timeout=5)
+        reply = self.ask(SPEAKER_ON, struct.pack("<4I", 0, ALAW, 320, 0), SPEAKER_ON, timeout=5)
         if any(reply[:4]):
             raise PpcsError(f"the speaker did not start (code {struct.unpack('<I', reply[:4])[0]})")
 
     def send_voice(self, packet):
-        """One packet of A-law sound, 8 kHz."""
+        """One packet of A-law sound, 8 kHz. The camera mutes its microphone while the speaker is on."""
         self.session.write(VOICE, struct.pack("<4I", SOUND_MARK, len(packet), 0, ALAW) + packet)
 
     def stop_voice(self):
