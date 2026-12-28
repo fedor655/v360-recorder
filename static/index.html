@@ -60,10 +60,30 @@ figcaption { margin-top: 4px; color: var(--quiet); }
 .row button:hover { border-color: var(--quiet); }
 .row [aria-pressed=true], .panel button { background: var(--deep); border-color: var(--deep); color: var(--on-deep); font-weight: 600; }
 #play { min-width: 112px; }
-.pad { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.pad span { color: var(--quiet); }
-.pad button { width: 56px; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.pad button.held { background: var(--deep); border-color: var(--deep); color: var(--on-deep); }
+.desk {
+  display: grid; grid-template: "stick transport views" auto "stick transport extras" auto / 1fr auto 1fr;
+  gap: 10px 24px; align-items: center; margin-top: 14px;
+}
+.desk .row { margin: 0; justify-content: center; }
+.transport { grid-area: transport; }
+.views { grid-area: views; align-self: end; }
+.extras { grid-area: extras; align-self: start; }
+.transport button { min-height: 56px; }
+.transport #play { min-width: 140px; font-weight: 600; }
+.row button:disabled { opacity: .45; cursor: default; }
+.turning { grid-area: stick; justify-self: center; text-align: center; color: var(--quiet); }
+.stick {
+  position: relative; width: 156px; height: 156px; margin: 0 auto 4px; border-radius: 50%; border: 1px solid var(--edge); background: var(--panel);
+  cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick button {
+  position: absolute; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); font-size: 19px; line-height: 1;
+}
+.stick [data-way=up] { left: 53px; top: 2px; } .stick [data-way=down] { left: 53px; bottom: 2px; }
+.stick [data-way=left] { left: 2px; top: 53px; } .stick [data-way=right] { right: 2px; top: 53px; }
+.stick button.held { color: var(--move); }
+.stick i { position: absolute; left: 51px; top: 51px; width: 52px; height: 52px; border-radius: 50%; background: var(--deep); pointer-events: none; }
+.turning.off { opacity: .45; } .turning.off .stick, .turning.off button { cursor: default; }
 .saving { position: relative; }
 .menu {
   position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; padding: 12px 14px; display: grid; gap: 10px; width: max-content;
@@ -74,8 +94,11 @@ figcaption { margin-top: 4px; color: var(--quiet); }
 a { color: var(--deep); }
 
 .days { flex-wrap: nowrap; overflow-x: auto; margin: 16px -16px 0; padding: 3px 16px 8px; scrollbar-width: thin; }
-canvas { display: block; width: 100%; height: 92px; margin-top: 8px; touch-action: pan-y; cursor: pointer; border-radius: 10px; }
-.zoom { justify-content: center; }
+.timeline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin-top: 8px; }
+.timeline button { width: 46px; height: 46px; margin-top: 20px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.timeline button:disabled { opacity: .35; cursor: default; }
+canvas { display: block; width: 100%; height: 92px; touch-action: pan-y; cursor: pointer; border-radius: 10px; }
+.zoom { justify-content: center; } .zoom span { color: var(--quiet); }
 
 h2 { margin: 26px 0 10px; font-size: 20px; }
 h2 span { color: var(--quiet); font-weight: 400; }
@@ -102,12 +125,18 @@ h2 span { color: var(--quiet); font-weight: 400; }
 footer { margin-top: 30px; }
 footer button { border: 0; padding: 8px 0; background: none; color: var(--quiet); text-decoration: underline; }
 @media (max-width: 600px) {
-  .views { flex-wrap: nowrap; } .views button { flex: 1 1 auto; padding: 0 4px; font-size: 16px; }
-  .pad { flex: 1 1 100%; margin: 0; order: -1; } .pad span { display: none; } .pad button { flex: 1; }
-  .controls > button, .saving { flex: 1 1 28%; } .controls button { padding: 4px 6px; white-space: normal; line-height: 1.15; }
-  .saving > button { width: 100%; }
+  .zoom span { display: none; }
+  .timeline { gap: 6px; } .timeline button { width: 38px; }
   .menu { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; width: auto; }
   .zoom { flex-wrap: nowrap; } .zoom button { flex: 1 1 auto; padding: 0 8px; }
+}
+@media (max-width: 1000px) {
+  .desk { grid-template: "views views" auto "transport transport" auto "stick extras" auto / auto minmax(0, 1fr); gap: 10px 16px; margin-top: 10px; }
+  .views, .transport { flex-wrap: nowrap; align-self: auto; }
+  .views button, .transport button { flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: 16px; }
+  .transport #play { min-width: 104px; }
+  .extras { align-self: center; flex-direction: column; align-items: stretch; }
+  .saving > button { width: 100%; }
 }
 </style>
 </head>
@@ -128,38 +157,48 @@ footer button { border: 0; padding: 8px 0; background: none; color: var(--quiet)
   </section>
   <section aria-label="Видео">
     <div class="screens both" id="screens"></div>
-    <div class="row views" id="views" role="group" aria-label="Какую камеру показывать"></div>
-    <div class="row controls">
-      <button id="back">−10 с</button>
-      <button id="play">Пауза</button>
-      <button id="forward">+10 с</button>
-      <button id="speed" aria-label="Скорость">1×</button>
+    <div class="desk">
+      <div class="turning" id="turning">
+        <div class="stick" id="stick" role="group" aria-label="Поворот камеры">
+          <button data-way="up" aria-label="Вверх">▲</button>
+          <button data-way="left" aria-label="Влево">◀</button>
+          <button data-way="right" aria-label="Вправо">▶</button>
+          <button data-way="down" aria-label="Вниз">▼</button>
+          <i id="knob"></i>
+        </div>
+        <span id="turning-says">Поворот</span>
+      </div>
+      <div class="row transport">
+        <button id="back">−10 с</button>
+        <button id="play">Пауза</button>
+        <button id="forward">+10 с</button>
+        <button id="speed" aria-label="Скорость">1×</button>
+      </div>
+      <div class="row views" id="views" role="group" aria-label="Какую камеру показывать"></div>
+      <div class="row extras">
       <button id="sound" aria-pressed="false">Звук</button>
       <div class="saving">
         <button id="save" aria-expanded="false" aria-controls="menu">Скачать</button>
         <div class="menu" id="menu" hidden></div>
       </div>
       <button id="full">Во весь экран</button>
-      <div class="pad" id="pad" role="group" aria-label="Поворот камеры" hidden>
-        <span>Поворот</span>
-        <button data-way="left" aria-label="Влево">◀</button>
-        <button data-way="up" aria-label="Вверх">▲</button>
-        <button data-way="down" aria-label="Вниз">▼</button>
-        <button data-way="right" aria-label="Вправо">▶</button>
       </div>
     </div>
     <div class="row days" id="days"></div>
-    <canvas id="line" tabindex="0" role="slider" aria-label="Время суток" aria-valuemin="0" aria-valuemax="86400"></canvas>
+    <div class="timeline">
+      <button id="earlier" aria-label="Раньше" title="Раньше">◀</button>
+      <canvas id="line" tabindex="0" role="slider" aria-label="Время суток" aria-valuemin="0" aria-valuemax="86400"></canvas>
+      <button id="later" aria-label="Позже" title="Позже">▶</button>
+    </div>
     <div class="row zoom" id="zoom">
-      <button id="earlier" aria-label="Раньше">◀</button>
+      <span>Показать на ленте:</span>
       <button data-span="86400" aria-pressed="true">Сутки</button>
       <button data-span="21600" aria-pressed="false">6 часов</button>
       <button data-span="3600" aria-pressed="false">1 час</button>
-      <button id="later" aria-label="Позже">▶</button>
     </div>
   </section>
   <section aria-label="Движение">
-    <h2>Движение <span id="count"></span></h2>
+    <h2>Движение <span id="count" class="digits"></span></h2>
     <div id="list"></div>
   </section>
   <footer><button id="change-password" hidden>Сменить пароль</button></footer>
@@ -390,7 +429,7 @@ class PlaylistPlayer extends Screen {  // iPhones without MediaSource
 /* ---------- state ---------- */
 
 const DEFAULT_CODECS = 'avc1.4D001F,mp4a.40.2';
-const state = { mode: 'live', day: null, today: null, lenses: [], online: true, days: [], speed: 1, span: DAY, from: 0, view: 'both' };
+const state = { mode: 'live', day: null, today: null, lenses: [], online: true, days: [], speed: 1, span: DAY, from: 0, browsing: false, view: 'both' };
 const known = new Map();  // day -> [{ ranges, events }] by lens, plus .events: both lenses together
 let players = [], paused = false, scrub = null, clockShift = 0, soundOn = localStorage.getItem('sound') === 'on';
 
@@ -430,7 +469,7 @@ function showSound() {
 }
 
 function goLive() {
-  Object.assign(state, { mode: 'live', day: state.today });
+  Object.assign(state, { mode: 'live', day: state.today, browsing: false });
   setSpeed(1);
   paused = false;
   $('play').textContent = 'Пауза';
@@ -442,7 +481,7 @@ function goLive() {
 
 function goTo(day, time) {
   if (day === state.today && time > serverNow() - 5) return goLive();
-  Object.assign(state, { mode: 'archive', day });
+  Object.assign(state, { mode: 'archive', day, browsing: false });
   paused = false;
   $('play').textContent = 'Пауза';
   for (const p of shown()) {
@@ -506,8 +545,11 @@ function showDay() {
   const isLive = state.mode === 'live';
   $('mode').className = isLive ? 'live' : '';
   $('badge').textContent = isLive ? 'Прямой эфир' : dayLabel(state.day);
-  $('pad').hidden = !isLive || !state.online || state.view === 1;
-  $('speed').hidden = $('forward').hidden = isLive;
+  const canTurn = isLive && state.online && state.view !== 1;
+  $('turning').classList.toggle('off', !canTurn);
+  for (const b of $('stick').querySelectorAll('button')) b.disabled = !canTurn;
+  $('turning-says').textContent = canTurn || !state.online ? 'Поворот' : isLive ? 'Поворот у другой камеры' : 'Поворот только в эфире';
+  $('speed').disabled = $('forward').disabled = isLive;
   const chips = [['live', 'Прямой эфир'], ...[...new Set([state.today, ...state.days])].sort().reverse().map(d => [d, dayLabel(d)])];
   const active = isLive ? 'live' : state.day, wanted = JSON.stringify([chips, active]);
   if ($('days').dataset.shown !== wanted) {
@@ -530,14 +572,17 @@ function howLong(ms) {
 function showEvents() {
   const day = state.day, data = known.get(day);
   if (!data) { loadDay(day).catch(() => {}); return; }
-  const wanted = `${day} ${data.map(d => d.events.length)}`;
+  const whole = state.span === DAY, wanted = `${day} ${data.map(d => d.events.length)} ${whole ? '' : Math.round(state.from)}`;
   if ($('list').dataset.shown === wanted) return;
   $('list').dataset.shown = wanted;
-  $('count').textContent = data.events.length || '';
-  if (!data.events.length) {
-    return $('list').replaceChildren(make('p', { className: 'none', textContent: day === state.today ? 'Сегодня движения пока не было.' : 'В этот день движения не было.' }));
+  const events = whole ? data.events : data.events.filter(e => e.end / 1000 >= state.from && e.start / 1000 <= state.from + state.span);
+  const part = `с ${hms(state.from).slice(0, 5)} до ${hms(Math.min(state.from + state.span, DAY - 1)).slice(0, 5)}`;
+  $('count').textContent = [events.length || '', whole ? '' : part].filter(Boolean).join(' · ');
+  if (!events.length) {
+    const none = !whole ? 'В этом промежутке движения не было.' : day === state.today ? 'Сегодня движения пока не было.' : 'В этот день движения не было.';
+    return $('list').replaceChildren(make('p', { className: 'none', textContent: none }));
   }
-  $('list').replaceChildren(...data.events.slice().reverse().map(event => {
+  $('list').replaceChildren(...events.slice().reverse().map(event => {
     const button = make('button', { className: 'event', onclick: () => { goTo(day, event.start / 1000); $('screens').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } },
       ...event.pictures.slice(0, 2).map(p => make('img', { loading: 'lazy', alt: players[p.lens]?.box.lastChild.textContent ?? '', src: `/${p.lens + 1}/thumb/${day}/${p.start}.jpg` })),
       make('div', {}, make('b', { className: 'digits', textContent: hms(event.start / 1000) }), make('span', { textContent: howLong(event.end - event.start) })));
@@ -555,6 +600,8 @@ function center(time) { state.from = clamp(time - state.span / 2, 0, DAY - state
 function draw() {
   const width = line.clientWidth, height = line.clientHeight, scale = devicePixelRatio || 1;
   if (!width || !players.length) return;
+  $('earlier').disabled = !roomOnLine(-1) && !neighbour(-1);
+  $('later').disabled = !roomOnLine(1) && !neighbour(1);
   if (line.width !== Math.round(width * scale)) { line.width = Math.round(width * scale); line.height = Math.round(height * scale); }
   const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(name).trim();
   const x = s => (s - state.from) / state.span * width, top = 26, tall = 34;
@@ -617,15 +664,34 @@ line.addEventListener('keydown', event => {
 $('zoom').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.dataset.span) {
-    state.span = Number(button.dataset.span);
-    center(position());
-    for (const b of $('zoom').querySelectorAll('[data-span]')) b.setAttribute('aria-pressed', b === button);
-  } else {
-    state.from = clamp(state.from + (button.id === 'later' ? 1 : -1) * state.span * 0.8, 0, DAY - state.span);
-  }
+  state.span = Number(button.dataset.span);
+  state.browsing = false;
+  center(position());
+  for (const b of $('zoom').querySelectorAll('button')) b.setAttribute('aria-pressed', b === button);
+  showEvents();
   draw();
 });
+
+function neighbour(step) {
+  const days = [...new Set([state.today, ...state.days])].sort();
+  return days[days.indexOf(state.day) + step];
+}
+const roomOnLine = step => step < 0 ? state.from > 0 : state.from + state.span < (state.day === state.today ? serverNow() : DAY);
+
+async function turnPage(step) {  // along the line, and at its end to the next or previous day
+  if (!roomOnLine(step)) {
+    const day = neighbour(step);
+    if (!day) return;
+    await pickDay(day);
+    state.from = step < 0 ? DAY - state.span : 0;
+  } else {
+    state.from = clamp(state.from + step * state.span * 0.8, 0, DAY - state.span);
+  }
+  state.browsing = state.span < DAY;  // do not jump back to the moment being played
+  showDay();
+}
+$('earlier').onclick = () => turnPage(-1);
+$('later').onclick = () => turnPage(1);
 new ResizeObserver(draw).observe(line);
 
 /* ---------- buttons ---------- */
@@ -664,38 +730,51 @@ $('save').onclick = event => {
 };
 document.addEventListener('click', () => { if (!$('menu').hidden) closeMenu(); });
 
-/* ---------- turning: the camera moves while the button is held ---------- */
+/* ---------- turning: a stick, the camera moves while it is held ---------- */
 
-let turning = null, holding = 0;
+const stick = $('stick'), WAYS = ['right', 'down', 'left', 'up'];  // the camera cannot move diagonally
+let heading = null, holding = 0;
 const turn = way => post('/api/move', { direction: way }).catch(() => players[0].notice('Камера не ответила на поворот'));
-function startTurning(button) {
-  stopTurning();
-  turning = button;
-  button.classList.add('held');
-  turn(button.dataset.way);
-  holding = setInterval(() => turn(button.dataset.way), 1500);  // "still held", or the server stops the camera
-}
-function stopTurning() {
-  if (!turning) return;
+
+function head(way) {
+  if (way === heading) return;
   clearInterval(holding);
-  turning.classList.remove('held');
-  turning = null;
-  turn('stop');
+  heading = way;
+  for (const b of stick.querySelectorAll('button')) b.classList.toggle('held', b.dataset.way === way);
+  turn(way ?? 'stop');
+  if (way) holding = setInterval(() => turn(way), 1500);  // "still held", or the server stops the camera
 }
-for (const button of $('pad').querySelectorAll('button')) {
-  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); startTurning(button); });
-  for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(kind, stopTurning);
-  button.addEventListener('contextmenu', event => event.preventDefault());
+function letGo() {
+  $('knob').style.transform = '';
+  head(null);
 }
-addEventListener('blur', stopTurning);
+function aim(event) {
+  const box = stick.getBoundingClientRect();
+  const dx = event.clientX - box.left - box.width / 2, dy = event.clientY - box.top - box.height / 2, far = Math.hypot(dx, dy);
+  const reach = Math.min(1, 40 / (far || 1));
+  $('knob').style.transform = `translate(${dx * reach}px, ${dy * reach}px)`;
+  head(far < 16 ? null : WAYS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 2)) + 4) % 4]);
+}
+const canTurn = () => !$('turning').classList.contains('off');
+stick.addEventListener('pointerdown', event => {
+  if (!canTurn()) return;
+  event.preventDefault();
+  stick.setPointerCapture(event.pointerId);
+  aim(event);
+});
+stick.addEventListener('pointermove', event => { if (stick.hasPointerCapture(event.pointerId)) aim(event); });
+for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(kind, letGo);
+stick.addEventListener('contextmenu', event => event.preventDefault());
+addEventListener('blur', letGo);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeMenu();
-  const way = event.key.startsWith('Arrow') && event.key.slice(5).toLowerCase();
-  if (!way || $('pad').hidden || event.target.closest('input, canvas') || event.ctrlKey || event.altKey || event.metaKey) return;
+  const button = event.target.closest('#stick button');
+  const way = button && (event.key === 'Enter' || event.key === ' ') ? button.dataset.way : event.key.startsWith('Arrow') && event.key.slice(5).toLowerCase();
+  if (!way || !canTurn() || event.target.closest('input, canvas') || event.ctrlKey || event.altKey || event.metaKey) return;
   event.preventDefault();
-  if (!event.repeat) startTurning($('pad').querySelector(`[data-way=${way}]`));
+  if (!event.repeat) head(way);
 });
-document.addEventListener('keyup', event => { if (event.key.startsWith('Arrow')) stopTurning(); });
+document.addEventListener('keyup', event => { if (event.key.startsWith('Arrow') || event.target.closest('#stick')) letGo(); });
 
 /* ---------- the password ---------- */
 
@@ -721,7 +800,7 @@ function refresh() {
   for (const item of $('list').querySelectorAll('.event')) {
     item.setAttribute('aria-current', state.mode === 'archive' && time * 1000 >= item.dataset.start && time * 1000 <= item.dataset.end);
   }
-  if (state.mode === 'archive' && scrub === null && time && state.span < DAY && (time > state.from + state.span || time < state.from) && !paused) center(time);
+  if (scrub === null && time && !state.browsing && state.span < DAY && (time > state.from + state.span || time < state.from) && !paused) { center(time); showEvents(); }
   draw();
 }
 setInterval(refresh, 250);

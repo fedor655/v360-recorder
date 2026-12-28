@@ -17,7 +17,7 @@ PTZ = 4097
 H264, ALAW = 3, 82
 QUALITY = {"ultra": 0, "high": 1, "middle": 2, "low": 3}
 VIDEO, VIDEO_AND_AUDIO = 0, 2
-DIRECTIONS = {"stop": 0, "up": 1, "down": 2, "left": 3, "right": 6}
+DIRECTIONS = {"stop": 0, "up": 1, "down": 2, "left": 3, "right": 6}  # it ignores the diagonal ones
 SPEED, UNTIL_STOPPED = 8, 3
 
 Frame = collections.namedtuple("Frame", "kind pts count viewers codec data")
