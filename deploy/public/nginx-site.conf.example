@@ -1,0 +1,26 @@
+# Сайт в интернете: nginx на сервере с белым адресом, дальше туннель до домашнего сервера (порт 5101).
+server {
+    listen 80;
+    server_name ИМЯ_САЙТА;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl http2;
+    server_name ИМЯ_САЙТА;
+    ssl_certificate /etc/letsencrypt/live/ИМЯ_САЙТА/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ИМЯ_САЙТА/privkey.pem;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    access_log off;
+
+    location / {
+        proxy_pass http://127.0.0.1:5101;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;      # прямой эфир идёт без задержек
+        proxy_read_timeout 1h;
+    }
+}

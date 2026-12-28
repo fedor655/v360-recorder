@@ -1,11 +1,9 @@
 """Records an IP camera around the clock and serves the site to watch it."""
 import datetime
-import hmac
+import html
 import json
 import logging
-import os
 import pathlib
-import secrets
 import subprocess
 import tempfile
 import threading
@@ -13,68 +11,88 @@ import time
 
 from flask import Flask, Response, abort, jsonify, redirect, request, send_file
 
-from archive import DAY, DAY_MS, Archive, day_and_ms
+import mp4
+from archive import DAY, DAY_MS, clean, day_and_ms
 from camera import DIRECTIONS
-from motion import Motion, make_still
-from recorder import Live, Recorder
+from door import Door
+from motion import make_still
+from recorder import Lens, Recorder
 
 BASE = pathlib.Path(__file__).parent
-CONFIG = BASE / "config.json"
+PAGES = BASE / "static"
 COOKIE = "camera"
 LONGEST_SAVE = 30 * 60_000
+HOLD = 4  # seconds the camera keeps turning without hearing that the button is still held
 
 logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
-
-def load_config():
-    """Read the settings. Everyone gets a personal secret link instead of a password."""
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
-    people = config.setdefault("people", {})
-    if not people:
-        people["owner"] = secrets.token_urlsafe(18)
-        new = CONFIG.with_suffix(".new")
-        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump(config, f, ensure_ascii=False, indent=2)
-        os.replace(new, CONFIG)
-    return config
-
-
-config = load_config()
-archive = Archive(pathlib.Path(config["archive"]), config.get("keep_days", 31), config.get("keep_free_gb", 80))
-live = Live()
-motion = Motion(archive)
-recorder = Recorder(config, archive, live, motion)
+config = json.loads((BASE / "config.json").read_text(encoding="utf-8"))
+root = pathlib.Path(config["archive"])
+lenses = [Lens(name, root / str(number)) for number, name in enumerate(config.get("lenses", ["Камера"]), 1)]
+recorder = Recorder(config, lenses)
+door = Door(BASE / "auth.json", config.get("people", {}))
 decoding = threading.Semaphore(2)  # stills on demand must not slow the recording down
 app = Flask(__name__, static_folder=None)
 
 
 # --- who may come in ---------------------------------------------------------
 
-def known(token):
-    return any(hmac.compare_digest(token.encode(), t.encode()) for t in config["people"].values())
+def behind_proxy():
+    """The public address is served by a web server that reaches us through a tunnel."""
+    return request.remote_addr == "127.0.0.1" and "X-Real-IP" in request.headers
+
+
+def remember(answer, token):
+    secure = request.is_secure or (behind_proxy() and request.headers.get("X-Forwarded-Proto") == "https")
+    answer.set_cookie(COOKIE, token, max_age=400 * 86400, httponly=True, samesite="Lax", secure=secure)
+    return answer
 
 
 @app.before_request
 def check():
-    if request.endpoint in ("enter", "closed"):
+    if request.endpoint in ("enter", "login", "try_password") or door.knows(request.cookies.get(COOKIE, "")):
         return None
-    if known(request.cookies.get(COOKIE, "")):
-        return None
-    if request.path == "/":
-        return send_file(BASE / "static" / "closed.html"), 401
-    return abort(401)
+    return redirect("/login") if request.path == "/" else abort(401)
 
 
 @app.get("/k/<token>")
 def enter(token):
-    if not known(token):
+    if not door.is_owner(token):
         time.sleep(1)
-        return send_file(BASE / "static" / "closed.html"), 401
-    answer = redirect("/")
-    answer.set_cookie(COOKIE, token, max_age=400 * 86400, httponly=True, samesite="Lax", secure=request.is_secure)
+        return redirect("/login")
+    answer = remember(redirect("/"), token)
     answer.headers["Referrer-Policy"] = "no-referrer"
     return answer
+
+
+def login_page(message="", status=200):
+    page = (PAGES / "login.html").read_text(encoding="utf-8")
+    return page.replace("{{name}}", html.escape(config.get("name", "Камера"))).replace("{{message}}", html.escape(message)), status
+
+
+@app.get("/login")
+def login():
+    return login_page()
+
+
+@app.post("/login")
+def try_password():
+    address = request.headers["X-Real-IP"] if behind_proxy() else request.remote_addr
+    if door.must_wait(address):
+        return login_page("Слишком много ошибок. Подожди 10 минут и попробуй снова.", 429)
+    token = door.enter(request.form.get("password", ""), address, request.headers.get("User-Agent", ""))
+    if not token:
+        return login_page("Пароль не подошёл.", 401)
+    return remember(redirect("/", 303), token)
+
+
+@app.post("/api/password")
+def new_password():
+    if not door.is_owner(request.cookies.get(COOKIE, "")):
+        abort(403)
+    problem = door.set_password(str((request.get_json(silent=True) or {}).get("password", "")))
+    return jsonify(ok=not problem, problem=problem)
 
 
 @app.after_request
@@ -89,87 +107,123 @@ def headers(answer):
 
 @app.get("/")
 def index():
-    return send_file(BASE / "static" / "index.html")
+    return send_file(PAGES / "index.html")
 
 
 @app.get("/api/status")
 def status():
     day, ms = day_and_ms(time.time() * 1000)
     return jsonify(
-        name=config.get("name", "Камера"), day=day, ms=ms, days=archive.days(), codec=recorder.codec,
-        online=recorder.online, problem=recorder.problem, since=recorder.since, moving=motion.active,
-        viewers=live.viewers,
+        name=config.get("name", "Камера"), day=day, ms=ms, online=recorder.online, since=recorder.since,
+        days=sorted({d for lens in lenses for d in lens.archive.days()}),
+        lenses=[{"name": lens.name, "online": lens.online, "codecs": lens.codecs, "moving": lens.motion.active}
+                for lens in lenses],
+        owner=door.is_owner(request.cookies.get(COOKIE, "")), password=door.has_password,
     )
 
 
-def checked(day):
-    if not DAY.fullmatch(day):
+def archive_of(number, day):
+    if not 0 < number <= len(lenses) or not DAY.fullmatch(day):
         abort(404)
-    return day
+    return lenses[number - 1].archive
 
 
 @app.get("/api/day/<day>")
 def day_data(day):
-    return jsonify(ranges=archive.ranges(checked(day)), events=archive.events(day))
+    return jsonify([{"ranges": a.ranges(day), "events": a.events(day)}
+                    for a in (archive_of(n, day) for n in range(1, len(lenses) + 1))])
+
+
+# --- turning -----------------------------------------------------------------
+
+class Turning:
+    """Turns while the button is held. The page repeats itself, so a lost page cannot leave it spinning."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._way, self._timer = "stop", None
+
+    def __call__(self, camera, way):
+        with self._lock:
+            if self._timer:
+                self._timer.cancel()
+            self._timer = None
+            if way != self._way or way == "stop":
+                camera.move(way)
+                self._way = way
+            if way != "stop":
+                self._timer = threading.Timer(HOLD, self._forgotten, [camera])
+                self._timer.daemon = True
+                self._timer.start()
+        still = 3 if way == "stop" else HOLD + 3
+        lenses[0].motion.ignore((time.time() + still) * 1000)
+
+    def _forgotten(self, camera):
+        if recorder.camera is camera:
+            self(camera, "stop")
+
+
+turning = Turning()
 
 
 @app.post("/api/move")
 def move():
-    direction = (request.get_json(silent=True) or {}).get("direction")
-    camera = recorder.camera
-    if direction not in DIRECTIONS:
+    way = (request.get_json(silent=True) or {}).get("direction")
+    if way not in DIRECTIONS:
         abort(400)
-    if not camera:
+    if not recorder.camera:
         abort(503)
-    motion.ignore(time.time() * 1000 + (3_000 if direction == "stop" else 10_000))
-    camera.move(direction)
-    if direction != "stop":  # if the browser disappears mid-turn, stop anyway
-        threading.Timer(8, lambda: recorder.camera is camera and camera.move("stop")).start()
+    turning(recorder.camera, way)
     return jsonify(ok=True)
 
 
 # --- video -------------------------------------------------------------------
 
-@app.get("/live")
-def live_video():
-    return Response(live.watch(), mimetype="video/mp4", headers={"X-Accel-Buffering": "no"})
+@app.get("/<int:number>/live")
+def live_video(number):
+    if not 0 < number <= len(lenses):
+        abort(404)
+    return Response(lenses[number - 1].live.watch(), mimetype="video/mp4", headers={"X-Accel-Buffering": "no"})
 
 
-@app.get("/media/<day>/<int:start>-<int:end>")
-def media(day, start, end):
+@app.get("/<int:number>/media/<day>/<int:start>-<int:end>")
+def media(number, day, start, end):
     """Recorded video from start to end. X-Start and X-End tell what was really there."""
-    pieces = archive.select(checked(day), start, min(end, start + 180_000))
+    archive = archive_of(number, day)
+    pieces = archive.select(day, start, min(end, start + 180_000))
     if not pieces:
         return "", 204
-    last = pieces[-1]
-    only_header = "header" in request.args
-    body = archive.read(day, pieces[:1] if only_header else pieces, header="bare" not in request.args)
-    return Response(next(body) if only_header else b"".join(body), mimetype="video/mp4", headers={
-        "X-Start": str(pieces[0].start), "X-End": str(last.start + last.length),
+    header, *body = archive.read(day, pieces)
+    parts = [header] if "header" in request.args else body if "bare" in request.args else [header, *body]
+    return Response(b"".join(parts), mimetype="video/mp4", headers={
+        "X-Start": str(pieces[0].start), "X-End": str(pieces[-1].start + pieces[-1].length),
+        "X-Codecs": mp4.codecs(header),
     })
 
 
-@app.get("/still/<day>/<int:moment>.jpg")
-def still(day, moment):
+@app.get("/<int:number>/still/<day>/<int:moment>.jpg")
+def still(number, day, moment):
+    archive = archive_of(number, day)
     with decoding:
-        picture = make_still(archive, checked(day), min(moment, DAY_MS - 1), width=320)
+        picture = make_still(archive, day, min(moment, DAY_MS - 1), width=480)
     if not picture:
         abort(404)
     return Response(picture, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
-@app.get("/thumb/<day>/<int:start>.jpg")
-def thumb(day, start):
-    path = archive.root / checked(day) / "thumbs" / f"{start}.jpg"
+@app.get("/<int:number>/thumb/<day>/<int:start>.jpg")
+def thumb(number, day, start):
+    path = archive_of(number, day).root / day / "thumbs" / f"{start}.jpg"
     if not path.exists():
         abort(404)
     return send_file(path, max_age=86400)
 
 
-@app.get("/save/<day>/<int:start>-<int:end>.mp4")
-def save(day, start, end):
+@app.get("/<int:number>/save/<day>/<int:start>-<int:end>.mp4")
+def save(number, day, start, end):
     """The chosen stretch as an ordinary MP4 file to keep."""
-    pieces = archive.select(checked(day), start, min(end, start + LONGEST_SAVE))
+    archive = archive_of(number, day)
+    pieces = archive.select(day, start, min(end, start + LONGEST_SAVE))
     if not pieces:
         abort(404)
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as target:
@@ -184,16 +238,16 @@ def save(day, start, end):
     finally:
         path.unlink(missing_ok=True)  # the open file stays readable until it is sent
     s = pieces[0].start // 1000
-    name = f"{config.get('name', 'camera')} {day} {s // 3600:02d}-{s // 60 % 60:02d}-{s % 60:02d}.mp4"
+    name = f"{lenses[number - 1].name} {day} {s // 3600:02d}-{s // 60 % 60:02d}-{s % 60:02d}.mp4"
     return send_file(file, mimetype="video/mp4", as_attachment=True, download_name=name)
 
 
 # --- the same video for iPhones, which play playlists only -------------------
 
-@app.get("/hls/<day>/<int:start>.m3u8")
-def playlist(day, start):
+@app.get("/<int:number>/hls/<day>/<int:start>.m3u8")
+def playlist(number, day, start):
     following = "live" in request.args
-    pieces = archive.select(checked(day), start, DAY_MS)
+    pieces = archive_of(number, day).select(day, start, DAY_MS)
     pieces = pieces[-4:] if following else pieces[:1800]
     if not pieces:
         abort(404)
@@ -201,7 +255,7 @@ def playlist(day, start):
              f"#EXT-X-MEDIA-SEQUENCE:{pieces[0].start // 1000 if following else 0}"]
     if not following:
         lines.append("#EXT-X-PLAYLIST-TYPE:VOD")
-    lines.append(f'#EXT-X-MAP:URI="/media/{day}/{pieces[0].start}-{pieces[0].start + 1}?header"')
+    lines.append(f'#EXT-X-MAP:URI="/{number}/media/{day}/{pieces[0].start}-{pieces[0].start + 1}?header"')
     end = None
     for piece in pieces:
         if end is None or piece.start - end > 1_500:
@@ -209,7 +263,7 @@ def playlist(day, start):
             lines += ["#EXT-X-DISCONTINUITY"] if end else []
             lines.append(f"#EXT-X-PROGRAM-DATE-TIME:{moment.astimezone().isoformat(timespec='milliseconds')}")
         end = piece.start + piece.length
-        lines += [f"#EXTINF:{piece.length / 1000:.3f},", f"/media/{day}/{piece.start}-{piece.start + 1}?bare"]
+        lines += [f"#EXTINF:{piece.length / 1000:.3f},", f"/{number}/media/{day}/{piece.start}-{piece.start + 1}?bare"]
     if not following:
         lines.append("#EXT-X-ENDLIST")
     return Response("\n".join(lines) + "\n", mimetype="application/vnd.apple.mpegurl")
@@ -218,7 +272,7 @@ def playlist(day, start):
 def keep_clean():
     while True:
         try:
-            archive.clean()
+            clean([lens.archive for lens in lenses], config.get("keep_days", 31), config.get("keep_free_gb", 80))
         except OSError:
             logging.exception("could not clean the archive")
         time.sleep(600)

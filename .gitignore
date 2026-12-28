@@ -1,5 +1,7 @@
 config.json
 config.new
+auth.json
+auth.new
 __pycache__/
 *.pyc
 *.mp4

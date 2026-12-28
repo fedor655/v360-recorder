@@ -14,7 +14,7 @@ WIDTH, HEIGHT, CELL = 320, 180, 10
 EVERY = 3  # look at every third frame, about four a second
 CHANGED = 22  # brightness steps out of 255
 CELL_SHARE = 0.3  # changed part of a cell that makes it active
-WHOLE_VIEW = 0.6  # more active cells than this is a turn of the camera or a lamp, not movement
+WHOLE_VIEW = 0.5  # more active cells than this is a turn of the camera or a lamp, not movement
 MIN_CELLS = 2
 QUIET = 6_000  # ms without movement that ends an event
 LONGEST = 300_000
@@ -167,7 +167,7 @@ def make_still(archive, day, moment, path=None, width=480):
         return None
     offset = max(0, moment - pieces[0].start) / 1000
     result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", f"select=gte(t\\,{offset:.3f}),scale={width}:-2",
+        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-an", "-vf", f"select=gte(t\\,{offset:.3f}),scale={width}:-2",
          "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1"],
         input=b"".join(archive.read(day, pieces[:1])), capture_output=True, timeout=30,
     ).stdout

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{name}}</title>
+<style>
+  :root { --ground: #f3f5f6; --panel: #fff; --ink: #17212a; --edge: #aab8c2; --deep: #274156; --on-deep: #fff; --bad: #c8321f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground: #10161b; --panel: #1a232a; --ink: #eaf0f4; --edge: #475966; --deep: #8fc1e3; --on-deep: #0e1a23; --bad: #ff6b57; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--ink); font: 20px/1.4 system-ui, sans-serif; }
+  form { width: min(340px, calc(100vw - 32px)); display: grid; gap: 14px; }
+  h1 { margin: 0; font-size: 30px; }
+  label { display: grid; gap: 6px; }
+  input, button { font: inherit; width: 100%; min-height: 56px; border-radius: 12px; padding: 0 16px; }
+  input { border: 1px solid var(--edge); background: var(--panel); color: inherit; }
+  button { border: 0; background: var(--deep); color: var(--on-deep); font-weight: 600; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--deep); outline-offset: 2px; }
+  p { margin: 0; min-height: 1.4em; color: var(--bad); }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <h1>{{name}}</h1>
+  <label>Пароль <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+  <button>Войти</button>
+  <p role="alert">{{message}}</p>
+</form>
+</body>
+</html>

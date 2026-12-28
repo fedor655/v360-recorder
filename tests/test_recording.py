@@ -1,4 +1,4 @@
-"""The whole path from camera frames to archive, events and stills, on made-up video.
+"""The whole path from camera frames to archive, sound, events and stills, on made-up video.
 
 Needs ffmpeg with x264. Run: python3 -m unittest discover tests
 """
@@ -13,11 +13,13 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 import recorder  # noqa: E402
 from archive import Archive  # noqa: E402
-from camera import Frame  # noqa: E402
-from motion import Motion, make_still  # noqa: E402
+from camera import ALAW, H264, Frame  # noqa: E402
+from motion import make_still  # noqa: E402
 from ppcs import PpcsError  # noqa: E402
+from sound import Sound  # noqa: E402
 
 STEP = 80  # ms between frames
+DAY = "2026-01-15"
 NOON = time.mktime((2026, 1, 15, 12, 0, 0, 0, 0, -1)) * 1000
 
 
@@ -34,43 +36,58 @@ def make_video(extra, seconds):
     return [marker + part for part in raw.split(marker)[1:]]
 
 
-class FakeCamera:
-    def __init__(self, video, clock):
-        self.video, self.clock, self.sent = video, clock, 0
+def make_sound(seconds):
+    """A beep from the 10th to the 11th second, as the camera would send it."""
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=1000:r=8000:d={seconds}",
+         "-af", "volume=0:enable='not(between(t,10,11))'", "-f", "alaw", "-"], capture_output=True, check=True).stdout
 
-    def read_frame(self):
-        if self.sent == len(self.video):
+
+class FakeCamera:
+    """Hands out pictures 270 ms late and sound at once, as the real camera does."""
+
+    def __init__(self, video, sound, clock, silent=()):
+        self.clock = clock
+        events = [(i * STEP + 270, H264, i * STEP, data) for i, data in enumerate(video)]
+        events += [(t, ALAW, t, sound[t * 8:t * 8 + 320]) for t in range(0, len(sound) // 8, 40)
+                   if not (silent and silent[0] <= t < silent[1])]
+        self.events = iter(sorted(events, key=lambda e: e[0]))
+
+    def __call__(self):
+        try:
+            at, codec, counter, data = next(self.events)
+        except StopIteration:
             raise PpcsError("the end")
-        if self.sent % 100 == 99:
-            time.sleep(0.15)  # let the motion decoder keep up
-        self.clock.now = NOON + self.sent * STEP
-        frame = Frame(1, 5_000_000 + self.sent * STEP, self.sent, 1, recorder.H264, self.video[self.sent])
-        self.sent += 1
-        return frame
+        if codec == H264 and counter % 1_000 == 0:
+            time.sleep(0.04)  # let the decoder and the sound encoder keep up
+        self.clock.now = NOON + at
+        return Frame(1, 5_000_000 + counter, 0, 1, codec, data)
 
 
 class RecordingTest(unittest.TestCase):
-    def record(self, video):
+    def record(self, video, silent=()):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        archive = Archive(pathlib.Path(folder.name))
-        motion = Motion(archive)
+        lens = recorder.Lens("test", pathlib.Path(folder.name))
         clock = types.SimpleNamespace(now=NOON)
         real, recorder.time = recorder.time, types.SimpleNamespace(time=lambda: clock.now / 1000)
+        sound = Sound(NOON - 1_000, lens.hear)
+        frames = FakeCamera(video, make_sound(len(video) * STEP // 1000), clock, silent)
         try:
             with self.assertRaises(PpcsError):
-                recorder.Recorder({}, archive, recorder.Live(), motion)._read(FakeCamera(video, clock), 1280, 720)
+                lens.record(frames, recorder.Clock(), sound, 1280, 720)
         finally:
             recorder.time = real
-        run = motion._run
-        motion.stop()
-        run._decoder.wait(20)
+            sound.close()
+        decoder = lens.motion._run._decoder
+        lens.stop()
+        decoder.wait(20)
         time.sleep(1)  # the still is made after the decoder ends
-        return archive
+        return lens.archive
 
     def test_passer_by_is_noticed_once(self):
         archive = self.record(make_video("[y][1]overlay=x=(t-10)*110:y=300:enable='between(t,10,20)'", 40))
-        day = "2026-01-15"
+        day = DAY
         noon = 12 * 3_600_000
         ranges = archive.ranges(day)
         self.assertEqual(len(ranges), 1, "the recording has holes")
@@ -85,7 +102,31 @@ class RecordingTest(unittest.TestCase):
 
     def test_quiet_yard_and_a_lamp_are_not_movement(self):
         archive = self.record(make_video("[y]eq=brightness=0.35:enable='gte(t,12)'[z];[1]nullsink;[z]null", 26))
-        self.assertEqual(archive.events("2026-01-15"), [])
+        self.assertEqual(archive.events(DAY), [])
+
+    def test_sound_matches_the_picture(self):
+        archive = self.record(make_video("[1]nullsink;[y]null", 30), silent=(16_000, 22_000))
+        pieces = archive.select(DAY, 0, 86_400_000)
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as file:
+            file.write(b"".join(archive.read(DAY, pieces)))
+            file.flush()
+            streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,start_time,duration_ts",
+                                      "-of", "csv=p=0", file.name], capture_output=True, check=True, text=True)
+            self.assertIn("aac", streams.stdout)
+            self.assertEqual(streams.stderr, "")
+            gaps = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=pts",
+                                   "-of", "csv=p=0", file.name], capture_output=True, check=True, text=True).stdout.split()
+            times = [int(t.strip(",")) for t in gaps]
+            self.assertEqual({b - a for a, b in zip(times, times[1:])}, {64}, "the sound has holes")
+            start, end = pieces[0].start, pieces[-1].start + pieces[-1].length
+            self.assertLessEqual(times[0], start)
+            self.assertGreaterEqual(times[-1] + 64, end - 64)
+            loud = subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-i", file.name, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                                  capture_output=True, check=True).stdout
+        samples = memoryview(loud).cast("h")
+        heard = [i for i in range(0, len(samples) - 80, 80) if max(samples[i:i + 80]) > 1500]
+        self.assertAlmostEqual(times[0] + heard[0] / 8, 12 * 3_600_000 + 10_000, delta=60)
+        self.assertAlmostEqual(times[0] + heard[-1] / 8, 12 * 3_600_000 + 11_000, delta=80)
 
     def test_archive_survives_a_restart(self):
         archive = self.record(make_video("[1]nullsink;[y]null", 14))
@@ -94,7 +135,7 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(again.ranges(day), archive.ranges(day))
         pieces = again.select(day, 43_205_000, 43_209_000)
         video = b"".join(again.read(day, pieces))
-        shown = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames",
+        shown = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames",
                                 "-of", "csv=p=0", "-"], input=video, capture_output=True, check=True)
         self.assertEqual(int(shown.stdout), 50 * len(pieces))
         self.assertEqual(shown.stderr, b"")

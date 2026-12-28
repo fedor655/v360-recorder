@@ -20,87 +20,93 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
-button, a.button { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--deep); outline-offset: 2px; }
 time, .digits { font-variant-numeric: tabular-nums; }
 
-header, main { max-width: 1440px; margin: 0 auto; padding: 0 16px; }
-header { display: flex; align-items: baseline; gap: 14px; padding-top: 12px; padding-bottom: 10px; }
-h1 { margin: 0; font-size: 24px; }
-#state { margin: 0; color: var(--quiet); }
+header, main { max-width: 1720px; margin: 0 auto; padding: 0 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding-top: 12px; padding-bottom: 10px; }
+h1, header p { margin: 0; }
+h1 { font-size: 24px; }
+#mode { font-size: 20px; font-weight: 600; }
+#mode.live::before {
+  content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 8px; border-radius: 50%; background: var(--live);
+}
+#state { color: var(--quiet); }
 #state.bad { color: var(--live); font-weight: 600; }
-main { display: grid; gap: 20px; padding-bottom: 32px; }
-@media (min-width: 1000px) {
-  main { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
-  .events { position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; }
-  #list { overflow-y: auto; }
-}
+main { padding-bottom: 40px; }
 
-.screen { position: relative; }
-.picture { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; }
-.screen:fullscreen { background: #000; }
-.screen:fullscreen .picture { border-radius: 0; height: 100%; aspect-ratio: auto; }
-video, #peek { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-.stamp {
-  position: absolute; right: 10px; top: 10px; display: flex; gap: 10px; align-items: center;
-  padding: 5px 12px; border-radius: 8px; background: rgb(0 0 0 / .6); color: #fff; font-size: 18px; font-weight: 600;
-}
-#badge { display: flex; align-items: center; gap: 7px; }
-#badge::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #ff4d3a; }
-#notice {
+.screens { display: grid; gap: 12px; }
+@media (min-width: 800px) { .screens.both { grid-template-columns: 1fr 1fr; } }
+.screens.one { max-width: calc((100vh - 230px) * 16 / 9); margin: 0 auto; }
+figure { margin: 0; min-width: 0; }
+.picture { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; cursor: zoom-in; }
+.one .picture { cursor: zoom-out; }
+.picture video, .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.notice {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; width: max-content; max-width: 84%;
   padding: 12px 18px; border-radius: 10px; background: rgb(0 0 0 / .72); color: #fff; text-align: center;
 }
-.pad { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template: repeat(3, 46px) / repeat(3, 46px); touch-action: none; }
-.pad button {
-  border: 0; background: rgb(0 0 0 / .55); color: #fff; border-radius: 10px; font-size: 20px; line-height: 1;
-  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
-}
-.pad button:active, .pad button.held { background: #fff; color: #000; }
-.pad [data-way=up] { grid-area: 1 / 2; } .pad [data-way=left] { grid-area: 2 / 1; }
-.pad [data-way=right] { grid-area: 2 / 3; } .pad [data-way=down] { grid-area: 3 / 2; }
+figcaption { margin-top: 4px; color: var(--quiet); }
+.screens:fullscreen { background: #000; align-content: center; max-width: none; gap: 4px; }
+.screens:fullscreen .picture { border-radius: 0; }
+.screens.one:fullscreen .picture { height: 100vh; aspect-ratio: auto; }
+.screens:fullscreen figcaption { display: none; }
 
-.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.row button, .menu a {
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.row button, .panel button {
   min-height: 46px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); white-space: nowrap;
 }
-.row button:hover, .menu a:hover { border-color: var(--quiet); }
-.row [aria-pressed=true] { background: var(--deep); border-color: var(--deep); color: var(--on-deep); font-weight: 600; }
+.row button:hover { border-color: var(--quiet); }
+.row [aria-pressed=true], .panel button { background: var(--deep); border-color: var(--deep); color: var(--on-deep); font-weight: 600; }
 #play { min-width: 112px; }
+.pad { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.pad span { color: var(--quiet); }
+.pad button { width: 56px; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad button.held { background: var(--deep); border-color: var(--deep); color: var(--on-deep); }
 .saving { position: relative; }
 .menu {
-  position: absolute; z-index: 5; bottom: calc(100% + 6px); left: 0; display: grid; gap: 6px; padding: 10px;
-  background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .22);
+  position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; padding: 12px 14px; display: grid; gap: 10px; width: max-content;
+  max-width: calc(100vw - 32px); background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .22);
 }
-.menu a { display: flex; align-items: center; color: inherit; text-decoration: none; }
+.menu div { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.menu b { min-width: 190px; }
+a { color: var(--deep); }
 
 .days { flex-wrap: nowrap; overflow-x: auto; margin: 16px -16px 0; padding: 3px 16px 8px; scrollbar-width: thin; }
-.line { margin-top: 8px; }
-canvas { display: block; width: 100%; height: 92px; touch-action: pan-y; cursor: pointer; border-radius: 10px; }
+canvas { display: block; width: 100%; height: 92px; margin-top: 8px; touch-action: pan-y; cursor: pointer; border-radius: 10px; }
 .zoom { justify-content: center; }
 
-h2 { margin: 0 0 10px; font-size: 20px; }
+h2 { margin: 26px 0 10px; font-size: 20px; }
 h2 span { color: var(--quiet); font-weight: 400; }
-#list { display: grid; gap: 8px; align-content: start; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+#list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
 .event {
-  display: flex; gap: 12px; align-items: center; width: 100%; padding: 6px; text-align: left;
+  display: flex; gap: 10px; align-items: center; padding: 6px; text-align: left;
   border: 1px solid var(--edge); border-radius: 12px; background: var(--panel);
 }
 .event:hover { border-color: var(--quiet); }
 .event[aria-current=true] { border-color: var(--move); box-shadow: inset 0 0 0 1px var(--move); }
-.event img { width: 128px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--track); flex: none; }
+.event img { width: 104px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--track); flex: none; }
 .event b { display: block; font-size: 19px; }
 .event span, .none { color: var(--quiet); }
 .none { margin: 0; }
+
+.panel { margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); }
+.panel form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel label { flex: 1 1 100%; }
+.panel input {
+  flex: 1 1 200px; max-width: 320px; min-height: 46px; padding: 0 12px; font: inherit; color: inherit;
+  border: 1px solid var(--quiet); border-radius: 10px; background: var(--ground);
+}
+.panel p { flex: 1 1 100%; margin: 0; }
+footer { margin-top: 30px; }
+footer button { border: 0; padding: 8px 0; background: none; color: var(--quiet); text-decoration: underline; }
 @media (max-width: 600px) {
-  .stamp { right: 6px; top: 6px; padding: 3px 9px; font-size: 14px; }
-  .screen:not(:fullscreen) .pad { position: static; grid-template: 46px / repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-  .screen:not(:fullscreen) .pad button { grid-area: auto; background: var(--panel); color: inherit; border: 1px solid var(--edge); }
-  .screen:not(:fullscreen) .pad button.held { background: var(--deep); color: var(--on-deep); }
-  .controls button { flex: 1 1 28%; padding: 4px 6px; white-space: normal; line-height: 1.15; }
-  .saving { flex: 1 1 28%; } .saving > button { width: 100%; }
-  .menu { left: auto; right: 0; }
+  .views { flex-wrap: nowrap; } .views button { flex: 1 1 auto; padding: 0 4px; font-size: 16px; }
+  .pad { flex: 1 1 100%; margin: 0; order: -1; } .pad span { display: none; } .pad button { flex: 1; }
+  .controls > button, .saving { flex: 1 1 28%; } .controls button { padding: 4px 6px; white-space: normal; line-height: 1.15; }
+  .saving > button { width: 100%; }
+  .menu { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; width: auto; }
   .zoom { flex-wrap: nowrap; } .zoom button { flex: 1 1 auto; padding: 0 8px; }
 }
 </style>
@@ -108,37 +114,42 @@ h2 span { color: var(--quiet); font-weight: 400; }
 <body>
 <header>
   <h1 id="name">Камера</h1>
+  <p id="mode"><span id="badge"></span> <time id="clock"></time></p>
   <p id="state" role="status">Подключаюсь…</p>
 </header>
 <main>
+  <section class="panel" id="password" hidden>
+    <form>
+      <label for="new-password">Придумай пароль для входа. Его вводят на каждом устройстве один раз, дальше сайт помнит сам.</label>
+      <input id="new-password" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="6" required>
+      <button>Сохранить</button>
+      <p role="alert"></p>
+    </form>
+  </section>
   <section aria-label="Видео">
-    <div class="screen" id="screen">
-      <div class="picture">
-        <video id="video" muted playsinline></video>
-        <img id="peek" alt="" hidden>
-        <div class="stamp"><span id="badge">Прямой эфир</span><time id="clock"></time></div>
-        <p id="notice" role="status" hidden></p>
+    <div class="screens both" id="screens"></div>
+    <div class="row views" id="views" role="group" aria-label="Какую камеру показывать"></div>
+    <div class="row controls">
+      <button id="back">−10 с</button>
+      <button id="play">Пауза</button>
+      <button id="forward">+10 с</button>
+      <button id="speed" aria-label="Скорость">1×</button>
+      <button id="sound" aria-pressed="false">Звук</button>
+      <div class="saving">
+        <button id="save" aria-expanded="false" aria-controls="menu">Скачать</button>
+        <div class="menu" id="menu" hidden></div>
       </div>
+      <button id="full">Во весь экран</button>
       <div class="pad" id="pad" role="group" aria-label="Поворот камеры" hidden>
+        <span>Поворот</span>
         <button data-way="left" aria-label="Влево">◀</button>
         <button data-way="up" aria-label="Вверх">▲</button>
         <button data-way="down" aria-label="Вниз">▼</button>
         <button data-way="right" aria-label="Вправо">▶</button>
       </div>
     </div>
-    <div class="row controls">
-      <button id="back">−10 с</button>
-      <button id="play">Пауза</button>
-      <button id="forward">+10 с</button>
-      <button id="speed" aria-label="Скорость">1×</button>
-      <div class="saving">
-        <button id="save" aria-expanded="false" aria-controls="menu">Скачать</button>
-        <div class="menu" id="menu" hidden></div>
-      </div>
-      <button id="full">Во весь экран</button>
-    </div>
     <div class="row days" id="days"></div>
-    <div class="line"><canvas id="line" tabindex="0" role="slider" aria-label="Время суток" aria-valuemin="0" aria-valuemax="86400"></canvas></div>
+    <canvas id="line" tabindex="0" role="slider" aria-label="Время суток" aria-valuemin="0" aria-valuemax="86400"></canvas>
     <div class="row zoom" id="zoom">
       <button id="earlier" aria-label="Раньше">◀</button>
       <button data-span="86400" aria-pressed="true">Сутки</button>
@@ -147,15 +158,16 @@ h2 span { color: var(--quiet); font-weight: 400; }
       <button id="later" aria-label="Позже">▶</button>
     </div>
   </section>
-  <section class="events" aria-label="Движение">
+  <section aria-label="Движение">
     <h2>Движение <span id="count"></span></h2>
     <div id="list"></div>
   </section>
+  <footer><button id="change-password" hidden>Сменить пароль</button></footer>
 </main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const video = $('video');
+const make = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const DAY = 86400;
 const SPEEDS = [1, 2, 4, 8, 16];
 const two = n => String(n).padStart(2, '0');
@@ -165,35 +177,64 @@ const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
 async function get(url, options) {
   const answer = await fetch(url, options);
-  if (answer.status === 401) location.reload();
+  if (answer.status === 401) location.href = '/login';
   if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
   return answer;
 }
+const post = (url, data) => get(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 
-/* ---------- players: time is always seconds since midnight ---------- */
+/* ---------- one player per lens; time is always seconds since midnight ---------- */
 
-class Player {
-  constructor() {
+class Screen {
+  constructor(lens, name) {
+    this.lens = lens;
+    this.video = make('video', { muted: true, playsInline: true });
+    this.peek = make('img', { alt: '', hidden: true });
+    this.message = make('p', { className: 'notice', hidden: true });
+    this.box = make('figure', {}, make('div', { className: 'picture' }, this.video, this.peek, this.message), make('figcaption', { textContent: name }));
+    this.video.addEventListener('playing', () => this.notice(''));
+  }
+  notice(text) { if (this.message.textContent !== text) this.message.textContent = text; this.message.hidden = !text; }
+  play() {
+    this.video.play().catch(error => {
+      if (error.name !== 'NotAllowedError' || this.video.muted) return;
+      this.video.muted = true;  // browsers allow sound only after a click on the page
+      showSound();
+      this.video.play().catch(() => {});
+    });
+  }
+}
+
+class Player extends Screen {
+  constructor(...args) {
+    super(...args);
     this.run = 0;
     this.mode = null;
-    video.addEventListener('seeking', () => this.tick());
+    this.video.addEventListener('seeking', () => this.tick());
     setInterval(() => this.tick(), 200);
   }
-  get time() { return video.currentTime; }
+  get time() { return this.video.currentTime; }
 
-  async reset(codec) {
-    const run = ++this.run;
+  stop() {  // keeps the last picture
+    this.run++;
+    this.mode = null;
     this.reader?.cancel().catch(() => {});
-    Object.assign(this, { reader: null, queue: [], buffer: null, loading: false, ended: false, jump: null });
+    this.video.pause();
+  }
+
+  async reset(codecs) {
+    this.stop();
+    const run = this.run;
+    Object.assign(this, { reader: null, queue: [], buffer: null, loading: false, ended: false, jump: null, other: null, absentUntil: 0, codecs });
     const Source = window.ManagedMediaSource || window.MediaSource;
     const source = new Source();
-    if (window.ManagedMediaSource) video.disableRemotePlayback = true;
+    if (window.ManagedMediaSource) this.video.disableRemotePlayback = true;
     if (this.url) URL.revokeObjectURL(this.url);
-    video.src = this.url = URL.createObjectURL(source);
+    this.video.src = this.url = URL.createObjectURL(source);
     await new Promise(done => source.addEventListener('sourceopen', done, { once: true }));
     if (run !== this.run) return 0;
     source.duration = DAY + 3600;
-    this.buffer = source.addSourceBuffer(`video/mp4; codecs="${codec}"`);
+    this.buffer = source.addSourceBuffer(`video/mp4; codecs="${codecs}"`);
     this.buffer.addEventListener('updateend', () => this.flush());
     return run;
   }
@@ -201,10 +242,10 @@ class Player {
   push(data) { this.queue.push(data); this.flush(); }
 
   flush() {
-    const buffer = this.buffer;
+    const buffer = this.buffer, now = this.video.currentTime;
     if (!buffer || buffer.updating) return;
-    const old = video.buffered.length ? video.buffered.start(0) : Infinity;
-    if (video.currentTime - old > 150) return buffer.remove(old, video.currentTime - 60);
+    const old = this.video.buffered.length ? this.video.buffered.start(0) : Infinity;
+    if (now - old > 150) return buffer.remove(old, now - 60);
     const data = this.queue.shift();
     if (!data) return;
     try {
@@ -212,19 +253,19 @@ class Player {
     } catch (error) {
       if (error.name !== 'QuotaExceededError') throw error;
       this.queue.unshift(data);
-      if (video.currentTime - old > 5) buffer.remove(old, video.currentTime - 3);
+      if (now - old > 5) buffer.remove(old, now - 3);
     }
   }
 
-  async live(codec) {
-    const run = await this.reset(codec);
+  async live() {
+    const run = await this.reset(state.lenses[this.lens].codecs || DEFAULT_CODECS);
     if (!run) return;
     this.mode = 'live';
     while (run === this.run) {
       try {
         while (this.buffer.updating) await sleep(20);
         this.buffer.abort();  // forget a piece cut off by the previous break
-        const reader = this.reader = (await get('/live')).body.getReader();
+        const reader = this.reader = (await get(`/${this.lens + 1}/live`)).body.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done || run !== this.run) break;
@@ -237,8 +278,8 @@ class Player {
     }
   }
 
-  async open(day, codec, time) {
-    const run = await this.reset(codec);
+  async open(day, time, codecs = state.lenses[this.lens].codecs || DEFAULT_CODECS) {
+    const run = await this.reset(codecs);
     if (!run) return;
     this.mode = 'archive';
     this.day = day;
@@ -247,12 +288,13 @@ class Player {
 
   seek(time) {
     this.ended = false;
-    this.jump = null;
-    video.currentTime = time;
+    this.jump = this.other = null;
+    this.absentUntil = 0;
+    this.video.currentTime = time;
   }
 
   bufferedEnd(time) {
-    const b = video.buffered;
+    const b = this.video.buffered;
     for (let i = 0; i < b.length; i++) if (b.start(i) - 0.15 <= time && time < b.end(i)) return b.end(i);
     return null;
   }
@@ -263,84 +305,101 @@ class Player {
   }
 
   follow() {  // stay close to the newest picture
-    const b = video.buffered;
+    const video = this.video, b = video.buffered;
     if (!b.length || paused) return;
     const start = b.start(b.length - 1), end = b.end(b.length - 1), t = video.currentTime;
     if (t < start || t > end + 1 || end - t > 4) video.currentTime = Math.max(start, end - 0.4);
     else video.playbackRate = end - t > 1.2 ? 1.1 : 1;
-    if (video.paused) video.play().catch(() => {});
+    if (video.paused) this.play();
+  }
+
+  absent(until) {  // the other lens leads, this one has nothing for that moment
+    this.absentUntil = until;
+    this.video.pause();
+    this.notice('В это время эта камера не писала');
   }
 
   async fill() {
-    const t = video.currentTime, end = this.bufferedEnd(t);
+    if (this.absentUntil) {
+      if (main().time > this.absentUntil - 1) this.open(this.day, main().time);
+      return;
+    }
+    const video = this.video, t = video.currentTime, end = this.bufferedEnd(t);
     // Browsers stop a little before the end of what they have, so leap early.
-    if (this.jump && t >= this.jump.from - 0.6 && t < this.jump.to && this.bufferedEnd(this.jump.to + 0.05)) {
-      video.currentTime = this.jump.to + 0.02;  // nothing was recorded in between
+    if (this.jump && t >= this.jump.from - 0.6 && t < this.jump.to && this.bufferedEnd(this.jump.to + 0.1)) {
+      video.currentTime = this.jump.to + 0.05;  // nothing was recorded in between
       this.jump = null;
       return;
     }
-    if (!paused && video.paused) video.play().catch(() => {});
-    if (end !== null) notice('');
-    const ahead = clamp(20 * video.playbackRate, 20, 150);
-    if (this.loading || this.queue.length || this.ended || this.jump || (end !== null && end - t > ahead)) return;
+    if (this.other && (end === null || end - t < 0.6)) return this.open(this.day, Math.max(t, this.other.start), this.other.codecs);
+    if (!paused && video.paused) this.play();
+    const ahead = clamp(20 * state.speed, 20, 150);
+    if (this.loading || this.queue.length || this.ended || this.jump || this.other || (end !== null && end - t > ahead)) return;
     const run = this.run, from = end ?? t;
     this.loading = true;
     try {
       const begin = Math.round(from * 1000) + (end === null ? 0 : 5);
-      const answer = await get(`/media/${this.day}/${begin}-${begin + ahead * 1000}`);
+      const answer = await get(`/${this.lens + 1}/media/${this.day}/${begin}-${begin + ahead * 1000}`);
       if (run !== this.run) return;
       if (answer.status === 204) {
+        if (this !== main()) return this.absent(DAY + 1);
         this.ended = true;
-        if (end === null || end - video.currentTime < 1) this.onEnd();
-        else setTimeout(() => run === this.run && this.ended && this.onEnd(), (end - t) * 1000 / video.playbackRate);
+        const left = end === null ? 0 : (end - video.currentTime) * 1000 / video.playbackRate;
+        setTimeout(() => run === this.run && this.ended && theEnd(), left);
         return;
       }
       const data = await answer.arrayBuffer();
       if (run !== this.run) return;
-      const start = Number(answer.headers.get('X-Start')) / 1000;
+      const start = Number(answer.headers.get('X-Start')) / 1000, codecs = answer.headers.get('X-Codecs');
+      if (this !== main() && start > from + 5) return this.absent(start);
+      if (codecs !== this.codecs) { this.other = { start, codecs }; return; }  // recorded differently, needs a new player
       if (start > from + 0.15) this.jump = { from, to: start };
       this.push(data);
+      this.notice('');
     } catch (error) {
-      if (run === this.run) { notice('Нет связи с сервером, пробую ещё раз'); await sleep(2000); }
+      if (run === this.run) { this.notice('Нет связи с сервером, пробую ещё раз'); await sleep(2000); }
     } finally {
       if (run === this.run) this.loading = false;
     }
   }
 }
 
-class PlaylistPlayer {  // iPhones without MediaSource
-  constructor() { this.base = 0; }
+class PlaylistPlayer extends Screen {  // iPhones without MediaSource
+  constructor(...args) { super(...args); this.base = 0; }
   get time() {
-    const date = video.getStartDate?.();
+    const date = this.video.getStartDate?.();
     if (date && !isNaN(date)) {
-      const now = new Date(+date + video.currentTime * 1000 + 7 * 3600e3);
-      return now.getUTCHours() * 3600 + now.getUTCMinutes() * 60 + now.getUTCSeconds();
+      const now = new Date(+date + this.video.currentTime * 1000);
+      return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() + now.getMilliseconds() / 1000;
     }
-    return this.base + video.currentTime;
+    return this.base + this.video.currentTime;
   }
-  live() { this.mode = 'live'; this.load(state.today, serverNow() - 20, '?live'); }
-  open(day, codec, time) { this.mode = 'archive'; this.day = day; this.load(day, time, ''); }
-  seek(time) { this.load(this.day, time, ''); }
-  load(day, time, extra) {
+  stop() { this.mode = null; this.video.pause(); }
+  live() { this.load('live', state.today, serverNow() - 20, '?live'); }
+  open(day, time) { this.load('archive', day, time, ''); }
+  seek(time) { this.load('archive', this.day, time, ''); }
+  load(mode, day, time, extra) {
+    this.mode = mode;
+    this.day = day;
     this.base = Math.max(0, time);
-    video.src = `/hls/${day}/${Math.round(this.base * 1000)}.m3u8${extra}`;
-    if (!paused) video.play().catch(() => {});
+    this.video.src = `/${this.lens + 1}/hls/${day}/${Math.round(this.base * 1000)}.m3u8${extra}`;
+    if (!paused) this.play();
   }
-  tick() {}
 }
 
 /* ---------- state ---------- */
 
-const state = { mode: 'live', day: null, today: null, codec: null, online: true, days: [], speed: 1, span: DAY, from: 0 };
-const known = new Map();  // day -> { ranges, events }
-let paused = false, scrub = null, clockShift = 0;
-const player = window.ManagedMediaSource || window.MediaSource ? new Player() : new PlaylistPlayer();
-player.onEnd = () => state.day === state.today ? goLive() : (setPaused(true), notice('Запись за этот день закончилась'));
+const DEFAULT_CODECS = 'avc1.4D001F,mp4a.40.2';
+const state = { mode: 'live', day: null, today: null, lenses: [], online: true, days: [], speed: 1, span: DAY, from: 0, view: 'both' };
+const known = new Map();  // day -> [{ ranges, events }] by lens, plus .events: both lenses together
+let players = [], paused = false, scrub = null, clockShift = 0, soundOn = localStorage.getItem('sound') === 'on';
 
 const serverNow = () => (performance.now() - clockShift) / 1000;
-const position = () => scrub ?? (state.mode === 'live' && !player.time ? serverNow() : player.time);
-
-function notice(text) { if ($('notice').textContent !== text) $('notice').textContent = text; $('notice').hidden = !text; }
+const shown = () => state.view === 'both' ? players : players.filter(p => p.lens === state.view);
+const main = () => shown()[0];
+const position = () => scrub ?? (state.mode === 'live' && !main()?.time ? serverNow() : main().time);
+const notice = text => shown().forEach(p => p.notice(text));
+const theEnd = () => state.day === state.today ? goLive() : (setPaused(true), notice('Запись за этот день закончилась'));
 
 function dayLabel(day) {
   const gap = Math.round((Date.parse(state.today) - Date.parse(day)) / 864e5);
@@ -351,48 +410,91 @@ function dayLabel(day) {
 
 function setPaused(value) {
   paused = value;
-  if (paused) video.pause(); else video.play().catch(() => {});
+  for (const p of shown()) {
+    if (!paused) p.play(); else if (state.mode === 'live') p.stop(); else p.video.pause();
+  }
   $('play').textContent = paused ? 'Смотреть' : 'Пауза';
 }
 
 function setSpeed(value) {
   state.speed = value;
-  video.defaultPlaybackRate = video.playbackRate = value;
+  for (const p of players) p.video.defaultPlaybackRate = p.video.playbackRate = value;
   $('speed').textContent = `${value}×`;
+  showSound();
+}
+
+function showSound() {
+  players.forEach(p => { p.video.muted = !(soundOn && p === main() && state.speed <= 2) || (p.video.muted && !navigator.userActivation?.hasBeenActive); });
+  const heard = players.some(p => !p.video.muted);
+  $('sound').setAttribute('aria-pressed', heard);
 }
 
 function goLive() {
   Object.assign(state, { mode: 'live', day: state.today });
   setSpeed(1);
-  setPaused(false);
+  paused = false;
+  $('play').textContent = 'Пауза';
   notice(state.online ? 'Подключаюсь…' : '');
-  player.live(state.codec);
+  shown().forEach(p => p.live());
   if (serverNow() < state.from || serverNow() > state.from + state.span) center(serverNow());
   showDay();
 }
 
 function goTo(day, time) {
   if (day === state.today && time > serverNow() - 5) return goLive();
-  const same = state.mode === 'archive' && state.day === day && player.mode === 'archive';
   Object.assign(state, { mode: 'archive', day });
-  if (same) player.seek(time); else player.open(day, state.codec, time);
-  setPaused(false);
-  video.playbackRate = state.speed;
-  notice('');
+  paused = false;
+  $('play').textContent = 'Пауза';
+  for (const p of shown()) {
+    if (p.mode === 'archive' && p.day === day) { p.seek(time); p.play(); } else p.open(day, time);
+    p.video.playbackRate = state.speed;
+  }
   if (time < state.from || time > state.from + state.span) center(time);
   showDay();
 }
 
+function show(view) {
+  const time = position(), wasPaused = paused;
+  state.view = view;
+  localStorage.setItem('view', view);
+  for (const p of players) {
+    p.box.hidden = !shown().includes(p);
+    if (p.box.hidden) p.stop();
+  }
+  $('screens').className = `screens ${shown().length > 1 ? 'both' : 'one'}`;
+  for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.view === String(view));
+  if (state.mode === 'live') goLive(); else goTo(state.day, time);
+  if (wasPaused) setPaused(true);
+  showSound();
+}
+
+setInterval(() => {  // both pictures show the same moment
+  const [first, second] = shown();
+  if (!second || state.mode !== 'archive' || paused || !(first instanceof Player) || first.mode !== 'archive' || second.mode !== 'archive' || second.absentUntil) return;
+  const apart = second.time - first.time;
+  if (Math.abs(apart) > 1.5 && first.bufferedEnd(first.time) && second.bufferedEnd(first.time)) second.video.currentTime = first.time;
+  else second.video.playbackRate = state.speed * (Math.abs(apart) < 0.1 ? 1 : clamp(1 - apart * 0.3, 0.8, 1.25));
+}, 400);
+
 async function pickDay(day) {
   const data = known.get(day) ?? await loadDay(day);
-  const events = data.events, first = data.ranges[0];
+  const first = data.map(d => d.ranges[0]).find(Boolean);
   if (!first) return notice('За этот день записи нет');
-  const time = day === state.today && events.length ? events[events.length - 1].start : (events[0]?.start ?? first[0]);
-  goTo(day, time / 1000);
+  const start = day === state.today ? data.events.at(-1)?.start : data.events[0]?.start;
+  goTo(day, (start ?? first[0]) / 1000);
 }
 
 async function loadDay(day) {
   const data = await (await get(`/api/day/${day}`)).json();
+  data.events = [];
+  for (const e of data.flatMap((d, lens) => d.events.map(e => ({ ...e, lens }))).sort((a, b) => a.start - b.start)) {
+    const last = data.events.at(-1);
+    if (!last || e.start > last.end + 2000) data.events.push({ start: e.start, end: e.end, pictures: [e] });
+    else {
+      last.end = Math.max(last.end, e.end);
+      if (!last.pictures.some(p => p.lens === e.lens)) last.pictures.push(e);
+    }
+  }
   known.set(day, data);
   if (day === state.day) showDay();
   return data;
@@ -401,19 +503,18 @@ async function loadDay(day) {
 /* ---------- what is on the page ---------- */
 
 function showDay() {
-  $('badge').hidden = state.mode !== 'live';
-  $('pad').hidden = state.mode !== 'live' || !state.online;
-  $('speed').hidden = $('forward').hidden = state.mode === 'live';
+  const isLive = state.mode === 'live';
+  $('mode').className = isLive ? 'live' : '';
+  $('badge').textContent = isLive ? 'Прямой эфир' : dayLabel(state.day);
+  $('pad').hidden = !isLive || !state.online || state.view === 1;
+  $('speed').hidden = $('forward').hidden = isLive;
   const chips = [['live', 'Прямой эфир'], ...[...new Set([state.today, ...state.days])].sort().reverse().map(d => [d, dayLabel(d)])];
-  const active = state.mode === 'live' ? 'live' : state.day;
-  const wanted = JSON.stringify([chips, active]);
+  const active = isLive ? 'live' : state.day, wanted = JSON.stringify([chips, active]);
   if ($('days').dataset.shown !== wanted) {
     $('days').dataset.shown = wanted;
     $('days').replaceChildren(...chips.map(([value, label]) => {
-      const button = document.createElement('button');
-      button.textContent = label;
+      const button = make('button', { textContent: label, onclick: () => value === 'live' ? goLive() : pickDay(value) });
       button.setAttribute('aria-pressed', value === active);
-      button.onclick = () => value === 'live' ? goLive() : pickDay(value);
       return button;
     }));
   }
@@ -427,35 +528,20 @@ function howLong(ms) {
 }
 
 function showEvents() {
-  const data = known.get(state.day);
-  if (!data) { loadDay(state.day).catch(() => {}); return; }
-  const wanted = `${state.day} ${data.events.length} ${data.events.at(-1)?.start}`;
+  const day = state.day, data = known.get(day);
+  if (!data) { loadDay(day).catch(() => {}); return; }
+  const wanted = `${day} ${data.map(d => d.events.length)}`;
   if ($('list').dataset.shown === wanted) return;
   $('list').dataset.shown = wanted;
-  $('count').textContent = data.events.length ? data.events.length : '';
+  $('count').textContent = data.events.length || '';
   if (!data.events.length) {
-    const none = document.createElement('p');
-    none.className = 'none';
-    none.textContent = state.day === state.today ? 'Сегодня движения пока не было.' : 'В этот день движения не было.';
-    return $('list').replaceChildren(none);
+    return $('list').replaceChildren(make('p', { className: 'none', textContent: day === state.today ? 'Сегодня движения пока не было.' : 'В этот день движения не было.' }));
   }
-  const day = state.day;
   $('list').replaceChildren(...data.events.slice().reverse().map(event => {
-    const button = document.createElement('button');
-    button.className = 'event';
-    button.dataset.start = event.start;
-    button.dataset.end = event.end;
-    const picture = new Image();
-    picture.loading = 'lazy';
-    picture.alt = '';
-    picture.src = `/thumb/${day}/${event.start}.jpg`;
-    const text = document.createElement('div'), when = document.createElement('b'), length = document.createElement('span');
-    when.textContent = hms(event.start / 1000);
-    when.className = 'digits';
-    length.textContent = howLong(event.end - event.start);
-    text.append(when, length);
-    button.append(picture, text);
-    button.onclick = () => { goTo(day, event.start / 1000); $('screen').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    const button = make('button', { className: 'event', onclick: () => { goTo(day, event.start / 1000); $('screens').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } },
+      ...event.pictures.slice(0, 2).map(p => make('img', { loading: 'lazy', alt: players[p.lens]?.box.lastChild.textContent ?? '', src: `/${p.lens + 1}/thumb/${day}/${p.start}.jpg` })),
+      make('div', {}, make('b', { className: 'digits', textContent: hms(event.start / 1000) }), make('span', { textContent: howLong(event.end - event.start) })));
+    Object.assign(button.dataset, { start: event.start, end: event.end });
     return button;
   }));
 }
@@ -468,10 +554,11 @@ function center(time) { state.from = clamp(time - state.span / 2, 0, DAY - state
 
 function draw() {
   const width = line.clientWidth, height = line.clientHeight, scale = devicePixelRatio || 1;
-  if (!width) return;
+  if (!width || !players.length) return;
   if (line.width !== Math.round(width * scale)) { line.width = Math.round(width * scale); line.height = Math.round(height * scale); }
   const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(name).trim();
   const x = s => (s - state.from) / state.span * width, top = 26, tall = 34;
+  const bar = (a, b, least) => pen.fillRect(x(a / 1000), top, Math.max(least, x(b / 1000) - x(a / 1000)), tall);
   pen.setTransform(scale, 0, 0, scale, 0, 0);
   pen.clearRect(0, 0, width, height);
   pen.fillStyle = color('--track');
@@ -479,9 +566,9 @@ function draw() {
   const data = known.get(state.day);
   if (data) {
     pen.fillStyle = color('--recorded');
-    for (const [a, b] of data.ranges) pen.fillRect(x(a / 1000), top, Math.max(1, x(b / 1000) - x(a / 1000)), tall);
+    for (const lens of data) for (const [a, b] of lens.ranges) bar(a, b, 1);
     pen.fillStyle = color('--move');
-    for (const e of data.events) pen.fillRect(x(e.start / 1000), top, Math.max(3, x(e.end / 1000) - x(e.start / 1000)), tall);
+    for (const e of data.events) bar(e.start, e.end, 3);
   }
   const step = [300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600].find(s => s / state.span * width > 58) ?? 21600;
   pen.font = '14px system-ui, sans-serif';
@@ -506,28 +593,22 @@ function draw() {
 
 let peekTimer = 0;
 function scrubTo(event) {
-  const box = line.getBoundingClientRect();
-  const last = state.day === state.today ? serverNow() : DAY - 1;
+  const box = line.getBoundingClientRect(), last = state.day === state.today ? serverNow() : DAY - 1, day = state.day;
   scrub = clamp(state.from + (event.clientX - box.left) / box.width * state.span, 0, last);
+  const moment = Math.floor(scrub) * 1000;
   clearTimeout(peekTimer);
-  const day = state.day, moment = Math.floor(scrub) * 1000;
-  peekTimer = setTimeout(() => {
+  peekTimer = setTimeout(() => shown().forEach(p => {
     const picture = new Image();
-    picture.onload = () => { if (scrub !== null) { $('peek').src = picture.src; $('peek').hidden = false; } };
-    picture.src = `/still/${day}/${moment}.jpg`;
-  }, 120);
+    picture.onload = () => { if (scrub !== null) { p.peek.src = picture.src; p.peek.hidden = false; } };
+    picture.src = `/${p.lens + 1}/still/${day}/${moment}.jpg`;
+  }), 120);
   refresh();
 }
+function endScrub() { scrub = null; clearTimeout(peekTimer); players.forEach(p => { p.peek.hidden = true; }); }
 line.addEventListener('pointerdown', event => { line.setPointerCapture(event.pointerId); scrubTo(event); });
 line.addEventListener('pointermove', event => { if (scrub !== null) scrubTo(event); });
-line.addEventListener('pointerup', () => {
-  if (scrub === null) return;
-  const time = scrub;
-  endScrub();
-  goTo(state.day, time);
-});
+line.addEventListener('pointerup', () => { if (scrub !== null) { const time = scrub; endScrub(); goTo(state.day, time); } });
 line.addEventListener('pointercancel', endScrub);
-function endScrub() { scrub = null; clearTimeout(peekTimer); $('peek').hidden = true; }
 line.addEventListener('keydown', event => {
   const step = { ArrowLeft: -10, ArrowRight: 10, PageDown: -600, PageUp: 600 }[event.key];
   if (step) { event.preventDefault(); goTo(state.day, clamp(position() + step, 0, DAY - 1)); }
@@ -549,18 +630,20 @@ new ResizeObserver(draw).observe(line);
 
 /* ---------- buttons ---------- */
 
-$('play').onclick = () => {
-  if (paused && state.mode === 'live') return goLive();
-  setPaused(!paused);
-  notice('');
-};
+$('play').onclick = () => paused && state.mode === 'live' ? goLive() : setPaused(!paused);
 $('back').onclick = () => goTo(state.day, Math.max(0, position() - 10));
 $('forward').onclick = () => goTo(state.day, position() + 10);
 $('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length]);
+$('sound').onclick = () => {
+  soundOn = $('sound').getAttribute('aria-pressed') !== 'true';
+  localStorage.setItem('sound', soundOn ? 'on' : 'off');
+  players.forEach(p => { p.video.muted = false; });
+  showSound();
+};
 $('full').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
-  else if ($('screen').requestFullscreen) $('screen').requestFullscreen();
-  else video.webkitEnterFullscreen?.();
+  else if ($('screens').requestFullscreen) $('screens').requestFullscreen();
+  else main().video.webkitEnterFullscreen?.();
 };
 
 function closeMenu() { $('menu').hidden = true; $('save').setAttribute('aria-expanded', 'false'); }
@@ -568,63 +651,95 @@ $('save').onclick = event => {
   event.stopPropagation();
   if (!$('menu').hidden) return closeMenu();
   const now = Math.floor(position()), isLive = state.mode === 'live';
-  const event_ = known.get(state.day)?.events.find(e => e.start / 1000 <= now && now <= e.end / 1000);
-  const choices = [[60, 'минуту'], [300, '5 минут'], [900, '15 минут']].map(([length, label]) =>
-    isLive ? [`Последние ${label}`.replace('Последние минуту', 'Последнюю минуту'), now - length, now] : [`${label} с ${hms(now)}`.replace(/^м/, 'М'), now, now + length]);
-  if (event_) choices.unshift(['Это движение', event_.start / 1000, event_.end / 1000]);
-  $('menu').replaceChildren(...choices.map(([label, from, to]) => {
-    const link = document.createElement('a');
-    link.textContent = label;
-    link.href = `/save/${state.day}/${Math.round(Math.max(0, from) * 1000)}-${Math.round(to * 1000)}.mp4`;
-    link.setAttribute('download', '');
-    return link;
-  }));
+  const choices = [[60, 'Минута', 'Последняя минута'], [300, '5 минут', 'Последние 5 минут'], [900, '15 минут', 'Последние 15 минут']].map(([length, label, last]) =>
+    isLive ? [last, now - length, now] : [`${label} с ${hms(now)}`, now, now + length]);
+  const moving = known.get(state.day)?.events.find(e => e.start / 1000 <= now && now <= e.end / 1000);
+  if (moving && !isLive) choices.unshift(['Это движение', moving.start / 1000, moving.end / 1000]);
+  $('menu').replaceChildren(...choices.map(([label, from, to]) => make('div', {}, make('b', { textContent: label }), ...shown().map(p => make('a', {
+    textContent: p.box.lastChild.textContent, download: '',
+    href: `/${p.lens + 1}/save/${state.day}/${Math.round(Math.max(0, from) * 1000)}-${Math.round(to * 1000)}.mp4`,
+  })))));
   $('menu').hidden = false;
   $('save').setAttribute('aria-expanded', 'true');
 };
-document.addEventListener('click', event => { if (!$('menu').hidden) closeMenu(); });
-document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu(); });
+document.addEventListener('click', () => { if (!$('menu').hidden) closeMenu(); });
 
-/* ---------- turning the camera: moves while the button is held ---------- */
+/* ---------- turning: the camera moves while the button is held ---------- */
 
-let turning = null;
-const turn = way => get('/api/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ direction: way }) })
-  .catch(() => notice('Камера не ответила на поворот'));
+let turning = null, holding = 0;
+const turn = way => post('/api/move', { direction: way }).catch(() => players[0].notice('Камера не ответила на поворот'));
+function startTurning(button) {
+  stopTurning();
+  turning = button;
+  button.classList.add('held');
+  turn(button.dataset.way);
+  holding = setInterval(() => turn(button.dataset.way), 1500);  // "still held", or the server stops the camera
+}
 function stopTurning() {
   if (!turning) return;
+  clearInterval(holding);
   turning.classList.remove('held');
   turning = null;
   turn('stop');
 }
 for (const button of $('pad').querySelectorAll('button')) {
-  button.addEventListener('pointerdown', event => {
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    turning = button;
-    button.classList.add('held');
-    turn(button.dataset.way);
-  });
+  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); startTurning(button); });
   for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(kind, stopTurning);
   button.addEventListener('contextmenu', event => event.preventDefault());
-  button.addEventListener('keydown', event => {
-    if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { turning = button; turn(button.dataset.way); }
-  });
-  button.addEventListener('keyup', stopTurning);
 }
+addEventListener('blur', stopTurning);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeMenu();
+  const way = event.key.startsWith('Arrow') && event.key.slice(5).toLowerCase();
+  if (!way || $('pad').hidden || event.target.closest('input, canvas') || event.ctrlKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  if (!event.repeat) startTurning($('pad').querySelector(`[data-way=${way}]`));
+});
+document.addEventListener('keyup', event => { if (event.key.startsWith('Arrow')) stopTurning(); });
+
+/* ---------- the password ---------- */
+
+$('change-password').onclick = () => { $('password').hidden = false; $('new-password').focus(); };
+$('password').querySelector('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const says = $('password').querySelector('p');
+  try {
+    const { ok, problem } = await (await post('/api/password', { password: $('new-password').value })).json();
+    says.textContent = ok ? 'Пароль сохранён. На других устройствах его теперь нужно ввести.' : problem;
+    if (ok) { $('new-password').value = ''; setTimeout(() => { $('password').hidden = true; says.textContent = ''; poll(); }, 3500); }
+  } catch (error) {
+    says.textContent = 'Не получилось сохранить, попробуй ещё раз';
+  }
+});
 
 /* ---------- keeping up to date ---------- */
 
 function refresh() {
+  if (!players.length) return;
   const time = position();
-  if (time) $('clock').textContent = (state.mode === 'live' || state.day === state.today ? '' : dayLabel(state.day) + ' ') + hms(time);
+  if (time) $('clock').textContent = hms(time);
   for (const item of $('list').querySelectorAll('.event')) {
-    item.setAttribute('aria-current', time * 1000 >= item.dataset.start && time * 1000 <= item.dataset.end);
+    item.setAttribute('aria-current', state.mode === 'archive' && time * 1000 >= item.dataset.start && time * 1000 <= item.dataset.end);
   }
-  if (state.mode === 'archive' && scrub === null && time && state.span < DAY && (time > state.from + state.span || time < state.from) && !video.paused) center(time);
+  if (state.mode === 'archive' && scrub === null && time && state.span < DAY && (time > state.from + state.span || time < state.from) && !paused) center(time);
   draw();
 }
 setInterval(refresh, 250);
-video.addEventListener('playing', () => { if (state.mode === 'live' && state.online) notice(''); });
+
+function build(lenses) {
+  const Kind = window.ManagedMediaSource || window.MediaSource ? Player : PlaylistPlayer;
+  players = lenses.map((lens, i) => new Kind(i, lens.name));
+  $('screens').replaceChildren(...players.map(p => p.box));
+  players.forEach(p => { p.box.firstChild.onclick = () => { if (players.length > 1) show(state.view === 'both' ? p.lens : 'both'); }; });
+  $('views').hidden = players.length < 2;
+  $('views').replaceChildren(...[['both', 'Обе камеры'], ...players.map(p => [p.lens, p.box.lastChild.textContent])].map(([view, label]) => {
+    const button = make('button', { textContent: label, onclick: () => show(view) });
+    button.dataset.view = view;
+    return button;
+  }));
+  const kept = localStorage.getItem('view');
+  return players.length < 2 ? 0 : players.some(p => String(p.lens) === kept) ? Number(kept) : 'both';
+}
 
 async function poll() {
   let s;
@@ -637,20 +752,22 @@ async function poll() {
   }
   clockShift = performance.now() - s.ms;
   const first = state.today === null, newDay = !first && state.today !== s.day, back = !state.online && s.online;
-  Object.assign(state, { today: s.day, days: s.days, codec: s.codec || state.codec || 'avc1.4D001F', online: s.online });
+  Object.assign(state, { today: s.day, days: s.days, lenses: s.lenses, online: s.online });
   document.title = $('name').textContent = s.name;
   const since = new Date(s.since * 1000).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
-  $('state').textContent = s.online ? (s.moving ? 'Сейчас движение' : 'Пишет') : `Камера не отвечает с ${since}`;
+  $('state').textContent = !s.online ? `Камера не отвечает с ${since}` : s.lenses.some(l => l.moving) ? 'Сейчас движение' : 'Запись идёт';
   $('state').className = s.online ? '' : 'bad';
-  if (first) { state.day = s.day; goLive(); }
-  else if (state.mode === 'live' && (newDay || back)) goLive();
+  $('change-password').hidden = !s.owner || !s.password;
+  if (s.owner && !s.password) $('password').hidden = false;
+  if (first) { state.day = s.day; show(build(s.lenses)); }
+  else if (state.mode === 'live' && !paused && (newDay || back)) goLive();
   if (state.mode === 'live' && !s.online) notice('Камера не отвечает. Запись продолжится сама, как только она появится.');
   showDay();
 }
 poll();
 setInterval(poll, 5000);
 setInterval(() => { if (state.day === state.today && state.today) loadDay(state.today).catch(() => {}); }, 12000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); if (state.mode === 'live' && !paused) player.tick(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 </script>
 </body>
 </html>

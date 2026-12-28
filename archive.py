@@ -1,5 +1,7 @@
 """Recordings on disk.
 
+One archive holds one lens:
+
 root/2026-12-29/03.mp4      one hour: a header, then pieces of a few seconds
 root/2026-12-29/index.txt   one line per piece: start length file header offset size format
 root/2026-12-29/events.txt  one JSON line per movement
@@ -34,10 +36,8 @@ def day_and_ms(epoch_ms):
 
 
 class Archive:
-    def __init__(self, root, keep_days=31, keep_free_gb=80):
+    def __init__(self, root):
         self.root = root
-        self.keep_days = keep_days
-        self.keep_free = keep_free_gb << 30
         self._lock = threading.Lock()
         self._days = collections.OrderedDict()  # day -> pieces, most recently used last
         root.mkdir(parents=True, exist_ok=True)
@@ -149,17 +149,21 @@ class Archive:
             if source:
                 source.close()
 
-    # --- space -------------------------------------------------------------
+    def forget(self, day):
+        with self._lock:
+            self._days.pop(day, None)
+        shutil.rmtree(self.root / day)
 
-    def clean(self):
-        """Delete the oldest days beyond the limit, or while the disk is short of space."""
-        today = datetime.date.today()
-        for day in self.days():
-            age = (today - datetime.date.fromisoformat(day)).days
-            short = shutil.disk_usage(self.root).free < self.keep_free
-            if age <= 0 or (age <= self.keep_days and not short):
-                break
-            with self._lock:
-                self._days.pop(day, None)
-            shutil.rmtree(self.root / day)
-            log.info("deleted %s: %s", day, "disk space is short" if short else "older than the limit")
+
+def clean(archives, keep_days, keep_free_gb):
+    """Delete days beyond the limit, and the oldest ones while the disk is short of space."""
+    today = datetime.date.today()
+    for day in sorted({day for archive in archives for day in archive.days()}):
+        age = (today - datetime.date.fromisoformat(day)).days
+        short = shutil.disk_usage(archives[0].root).free < keep_free_gb << 30
+        if age <= 0 or (age <= keep_days and not short):
+            break
+        for archive in archives:
+            if day in archive.days():
+                archive.forget(day)
+        log.info("deleted %s: %s", day, "disk space is short" if short else "older than the limit")

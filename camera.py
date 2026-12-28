@@ -7,15 +7,18 @@ import time
 from ppcs import PpcsError, Session
 
 MAGIC = 0x76768888
-COMMANDS, LIVE = 0, 2  # channel numbers
+COMMANDS = 0  # channel numbers
+LENSES = (2, 5)  # each lens sends its own video, the first one also the sound
 
 LOGIN, LIVE_START, LIVE_STARTED, LIVE_STOP = 16, 1, 2, 3
 DEVICE_INFO, DEVICE_INFO_REPLY = 816, 817
 PTZ = 4097
 
+H264, ALAW = 3, 82
 QUALITY = {"ultra": 0, "high": 1, "middle": 2, "low": 3}
 VIDEO, VIDEO_AND_AUDIO = 0, 2
 DIRECTIONS = {"stop": 0, "up": 1, "down": 2, "left": 3, "right": 6}
+SPEED, UNTIL_STOPPED = 8, 3
 
 Frame = collections.namedtuple("Frame", "kind pts count viewers codec data")
 
@@ -76,8 +79,8 @@ class Camera:
 
     # --- video -------------------------------------------------------------
 
-    def start_live(self, quality="high", audio=False):
-        """Start the stream and return (width, height)."""
+    def start_live(self, quality="high", audio=True):
+        """Start the stream of both lenses and return (width, height)."""
         payload = struct.pack("<5I", QUALITY[quality], VIDEO_AND_AUDIO if audio else VIDEO, 0, 0, 0)
         reply = self.ask(LIVE_START, payload, LIVE_STARTED)
         _, width, height, _, result = struct.unpack("<5I", reply[:20])
@@ -88,14 +91,16 @@ class Camera:
     def stop_live(self):
         self.send(LIVE_STOP, bytes(4))
 
-    def read_frame(self, timeout=15):
-        head = self.session.read(LIVE, 32, timeout)
+    def read_frame(self, lens=0, timeout=15):
+        channel = LENSES[lens]
+        head = self.session.read(channel, 32, timeout)
         _, size, pts, kind, count, viewers, codec = struct.unpack("<7I", head[:28])
         if not 0 < size < 10 << 20:
             raise PpcsError("lost track of the video stream")
-        return Frame(kind, pts, count, viewers, codec, self.session.read(LIVE, size, timeout))
+        return Frame(kind, pts, count, viewers, codec, self.session.read(channel, size, timeout))
 
     # --- rotation ----------------------------------------------------------
 
     def move(self, direction):
-        self.send(PTZ, bytes([DIRECTIONS[direction], 8, 0, 0, 0, 0, 0, 0]))
+        """Turn until told to stop. Without the UNTIL_STOPPED mark the camera halts after 2-3 seconds."""
+        self.send(PTZ, bytes([DIRECTIONS[direction], SPEED, 0, 0, 0, 0, UNTIL_STOPPED, 0]))

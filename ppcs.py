@@ -13,6 +13,7 @@ PUNCH_TO, PUNCH, READY = 0x40, 0x41, 0x42
 DATA, DATA_ACK = 0xD0, 0xD1
 ALIVE, ALIVE_ACK, CLOSE = 0xE0, 0xE1, 0xF0
 MAX_PAYLOAD = 1024
+MAX_UNREAD = 16 << 20  # bytes in one channel that nobody reads
 
 _KEY = bytes.fromhex(
     "4959433DB5BF6DA347534F6165E371E9677F02030BADB3892B2F35C16B8B959711E5A70DEFF10507"
@@ -233,6 +234,8 @@ class Session:
                     while channel.next_in in channel.early:
                         channel.stream += channel.early.pop(channel.next_in)
                         channel.next_in = (channel.next_in + 1) & 0xFFFF
+                    if len(channel.stream) > MAX_UNREAD:
+                        self.error = self.error or f"channel {number} is not being read"
                     self._lock.notify_all()
         elif kind == DATA_ACK and len(body) >= 4:
             number, count = body[1], struct.unpack(">H", body[2:4])[0]
