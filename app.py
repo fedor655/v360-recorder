@@ -17,6 +17,7 @@ from camera import DIRECTIONS
 from door import Door
 from motion import make_still
 from recorder import Lens, Recorder
+from voice import Busy, Voice
 
 BASE = pathlib.Path(__file__).parent
 PAGES = BASE / "static"
@@ -33,7 +34,9 @@ lenses = [Lens(name, root / str(number)) for number, name in enumerate(config.ge
 recorder = Recorder(config, lenses)
 door = Door(BASE / "auth.json", config.get("people", {}))
 decoding = threading.Semaphore(2)  # stills on demand must not slow the recording down
+voice = Voice()
 app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 64 << 10
 
 
 # --- who may come in ---------------------------------------------------------
@@ -175,6 +178,23 @@ def move():
         abort(503)
     turning(recorder.camera, way)
     return jsonify(ok=True)
+
+
+# --- speaking ----------------------------------------------------------------
+
+@app.post("/api/talk")
+def talk():
+    """A piece of voice, A-law at 8 kHz, or ?end when the button is released."""
+    if not recorder.camera:
+        abort(503)
+    who = request.cookies[COOKIE]
+    if "end" in request.args:
+        voice.end(who)
+        return jsonify(ok=True)
+    try:
+        return jsonify(ok=voice.add(recorder.camera, who, request.get_data(cache=False)))
+    except Busy:
+        abort(409)
 
 
 # --- video -------------------------------------------------------------------

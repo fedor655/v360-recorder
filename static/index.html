@@ -61,16 +61,20 @@ figcaption { margin-top: 4px; color: var(--quiet); }
 .row [aria-pressed=true], .panel button { background: var(--deep); border-color: var(--deep); color: var(--on-deep); font-weight: 600; }
 #play { min-width: 112px; }
 .desk {
-  display: grid; grid-template: "stick transport views" auto "stick transport extras" auto / 1fr auto 1fr;
+  display: grid; grid-template: "stick views extras" auto "stick transport extras" auto / 1fr auto 1fr;
   gap: 10px 24px; align-items: center; margin-top: 14px;
 }
 .desk .row { margin: 0; justify-content: center; }
 .transport { grid-area: transport; }
 .views { grid-area: views; align-self: end; }
-.extras { grid-area: extras; align-self: start; }
+.transport { align-self: start; }
+.desk .extras { grid-area: extras; justify-self: center; display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 330px); }
+.extras button { width: 100%; }
 .transport button { min-height: 56px; }
 .transport #play { min-width: 140px; font-weight: 600; }
 .row button:disabled { opacity: .45; cursor: default; }
+#talk { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#talk.on { background: var(--live); border-color: var(--live); color: #fff; font-weight: 600; }
 .turning { grid-area: stick; justify-self: center; text-align: center; color: var(--quiet); }
 .stick {
   position: relative; width: 156px; height: 156px; margin: 0 auto 4px; border-radius: 50%; border: 1px solid var(--edge); background: var(--panel);
@@ -135,8 +139,7 @@ footer button { border: 0; padding: 8px 0; background: none; color: var(--quiet)
   .views, .transport { flex-wrap: nowrap; align-self: auto; }
   .views button, .transport button { flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: 16px; }
   .transport #play { min-width: 104px; }
-  .extras { align-self: center; flex-direction: column; align-items: stretch; }
-  .saving > button { width: 100%; }
+  .desk .extras { width: 100%; grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -177,6 +180,7 @@ footer button { border: 0; padding: 8px 0; background: none; color: var(--quiet)
       <div class="row views" id="views" role="group" aria-label="Какую камеру показывать"></div>
       <div class="row extras">
       <button id="sound" aria-pressed="false">Звук</button>
+      <button id="talk" hidden>Говорить</button>
       <div class="saving">
         <button id="save" aria-expanded="false" aria-controls="menu">Скачать</button>
         <div class="menu" id="menu" hidden></div>
@@ -431,6 +435,7 @@ class PlaylistPlayer extends Screen {  // iPhones without MediaSource
 const DEFAULT_CODECS = 'avc1.4D001F,mp4a.40.2';
 const state = { mode: 'live', day: null, today: null, lenses: [], online: true, days: [], speed: 1, span: DAY, from: 0, browsing: false, view: 'both' };
 const known = new Map();  // day -> [{ ranges, events }] by lens, plus .events: both lenses together
+let talking = false;
 let players = [], paused = false, scrub = null, clockShift = 0, soundOn = localStorage.getItem('sound') === 'on';
 
 const serverNow = () => (performance.now() - clockShift) / 1000;
@@ -463,7 +468,7 @@ function setSpeed(value) {
 }
 
 function showSound() {
-  players.forEach(p => { p.video.muted = !(soundOn && p === main() && state.speed <= 2) || (p.video.muted && !navigator.userActivation?.hasBeenActive); });
+  players.forEach(p => { p.video.muted = !(soundOn && p === main() && state.speed <= 2 && !talking) || (p.video.muted && !navigator.userActivation?.hasBeenActive); });
   const heard = players.some(p => !p.video.muted);
   $('sound').setAttribute('aria-pressed', heard);
 }
@@ -550,6 +555,8 @@ function showDay() {
   for (const b of $('stick').querySelectorAll('button')) b.disabled = !canTurn;
   $('turning-says').textContent = canTurn || !state.online ? 'Поворот' : isLive ? 'Поворот у другой камеры' : 'Поворот только в эфире';
   $('speed').disabled = $('forward').disabled = isLive;
+  $('talk').hidden = !navigator.mediaDevices?.getUserMedia;  // browsers give the microphone to https pages only
+  $('talk').disabled = !isLive || !state.online;
   const chips = [['live', 'Прямой эфир'], ...[...new Set([state.today, ...state.days])].sort().reverse().map(d => [d, dayLabel(d)])];
   const active = isLive ? 'live' : state.day, wanted = JSON.stringify([chips, active]);
   if ($('days').dataset.shown !== wanted) {
@@ -775,6 +782,107 @@ document.addEventListener('keydown', event => {
   if (!event.repeat) head(way);
 });
 document.addEventListener('keyup', event => { if (event.key.startsWith('Arrow') || event.target.closest('#stick')) letGo(); });
+
+/* ---------- speaking through the camera while the button is held ---------- */
+
+const EAR = "registerProcessor('ear', class extends AudioWorkletProcessor { process([[sound]]) { if (sound) this.port.postMessage(sound.slice()); return true; } })";
+const VOICE_RATE = 8000, PIECE = 1600;  // samples, and bytes: 200 ms
+let ear = null, voicePiece = [], voiceAt = 0, voiceLast = 0, voiceQueue = Promise.resolve(), voiceWaiting = 0, earTimer = 0;
+
+function toAlaw(value) {  // G.711, the way telephones and this camera carry sound
+  let v = Math.round(clamp(value, -1, 1) * 32767) >> 3, mask = 0xD5;
+  if (v < 0) { mask = 0x55; v = -v - 1; }
+  let part = 0;
+  while (part < 8 && v > (32 << part) - 1) part++;
+  return part > 7 ? 0x7F ^ mask : (part << 4 | (v >> Math.max(1, part)) & 15) ^ mask;
+}
+
+async function openEar() {
+  clearTimeout(earTimer);
+  if (ear) return;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const context = new AudioContext();
+  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([EAR], { type: 'text/javascript' })));
+  await context.resume();
+  const node = new AudioWorkletNode(context, 'ear'), quiet = new GainNode(context, { gain: 0 });
+  const low = [0, 1].map(() => new BiquadFilterNode(context, { type: 'lowpass', frequency: 3400 }));
+  context.createMediaStreamSource(stream).connect(low[0]).connect(low[1]).connect(node).connect(quiet).connect(context.destination);
+  node.port.onmessage = ({ data }) => { if (talking) hear(data, context.sampleRate / VOICE_RATE); };
+  ear = { stream, context };
+}
+function closeEar() {
+  ear?.stream.getTracks().forEach(track => track.stop());
+  ear?.context.close();
+  ear = null;
+}
+
+function hear(sound, step) {  // bring the microphone down to the camera's 8 kHz
+  for (; voiceAt < sound.length; voiceAt += step) {
+    const i = Math.floor(voiceAt), before = i ? sound[i - 1] : voiceLast;
+    voicePiece.push(toAlaw(before + (sound[i] - before) * (voiceAt - i)));
+    if (voicePiece.length === PIECE) sendVoice();
+  }
+  voiceAt -= sound.length;
+  voiceLast = sound[sound.length - 1];
+}
+function sendVoice(url = '/api/talk') {
+  const body = new Uint8Array(voicePiece);
+  voicePiece = [];
+  if (voiceWaiting > 8) return;  // the connection cannot keep up
+  voiceWaiting++;
+  voiceQueue = voiceQueue.then(async () => {
+    try {
+      if (body.length) {
+        const answer = await (await get(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body })).json();
+        if (!answer.ok) hush('Камера не приняла голос');
+      }
+    } catch (error) {
+      hush(String(error).endsWith('409') ? 'Сейчас говорит кто-то другой' : 'Голос не дошёл до камеры');
+    } finally {
+      voiceWaiting--;
+    }
+  });
+}
+
+let wantsToTalk = false;
+async function speak() {
+  if ($('talk').disabled || talking) return;
+  wantsToTalk = true;
+  const first = !ear, asked = performance.now();
+  try {
+    await openEar();
+  } catch (error) {
+    return hush('Браузер не дал микрофон. Разреши его для этого сайта.');
+  }
+  // The browser's question takes the finger off the button, and not every browser reports that.
+  if (!wantsToTalk || performance.now() - asked > 700) return hush(first ? 'Микрофон готов. Держи кнопку и говори.' : '');
+  talking = true;
+  voicePiece = [];
+  voiceAt = 0;
+  $('talk').classList.add('on');
+  $('talk').textContent = 'Говори…';
+  showSound();
+}
+function hush(problem) {
+  wantsToTalk = false;
+  if (talking) {
+    talking = false;
+    sendVoice();
+    voiceQueue = voiceQueue.then(() => get('/api/talk?end', { method: 'POST' }).catch(() => {}));
+    showSound();
+  }
+  $('talk').classList.remove('on');
+  $('talk').textContent = 'Говорить';
+  if (problem) { players[0].notice(problem); setTimeout(() => players[0].notice(''), 5000); }
+  clearTimeout(earTimer);
+  earTimer = setTimeout(closeEar, 30000);  // do not keep the microphone longer than needed
+}
+$('talk').addEventListener('pointerdown', event => { event.preventDefault(); $('talk').setPointerCapture(event.pointerId); speak(); });
+for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) $('talk').addEventListener(kind, () => { if (wantsToTalk) hush(); });
+$('talk').addEventListener('contextmenu', event => event.preventDefault());
+$('talk').addEventListener('keydown', event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); speak(); } });
+$('talk').addEventListener('keyup', () => { if (wantsToTalk) hush(); });
+addEventListener('blur', () => { if (talking) hush(); });
 
 /* ---------- the password ---------- */
 

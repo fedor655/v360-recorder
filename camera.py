@@ -1,4 +1,4 @@
-"""V360 Pro camera commands on top of a PPCS session: sign in, live video, rotation."""
+"""V360 Pro camera commands on top of a PPCS session: sign in, live video, rotation, voice."""
 import collections
 import struct
 import threading
@@ -7,10 +7,11 @@ import time
 from ppcs import PpcsError, Session
 
 MAGIC = 0x76768888
-COMMANDS = 0  # channel numbers
+COMMANDS, VOICE = 0, 1  # channel numbers
 LENSES = (2, 5)  # each lens sends its own video, the first one also the sound
 
 LOGIN, LIVE_START, LIVE_STARTED, LIVE_STOP = 16, 1, 2, 3
+SPEAKER_ON, SPEAKER_OFF = 6, 7
 DEVICE_INFO, DEVICE_INFO_REPLY = 816, 817
 PTZ = 4097
 
@@ -19,6 +20,8 @@ QUALITY = {"ultra": 0, "high": 1, "middle": 2, "low": 3}
 VIDEO, VIDEO_AND_AUDIO = 0, 2
 DIRECTIONS = {"stop": 0, "up": 1, "down": 2, "left": 3, "right": 6}  # it ignores the diagonal ones
 SPEED, UNTIL_STOPPED = 8, 3
+SOUND_MARK = 428_216_306
+VOICE_PACKET, VOICE_STEP = 320, 0.04  # bytes of A-law, seconds
 
 Frame = collections.namedtuple("Frame", "kind pts count viewers codec data")
 
@@ -104,3 +107,17 @@ class Camera:
     def move(self, direction):
         """Turn until told to stop. Without the UNTIL_STOPPED mark the camera halts after 2-3 seconds."""
         self.send(PTZ, bytes([DIRECTIONS[direction], SPEED, 0, 0, 0, 0, UNTIL_STOPPED, 0]))
+
+    # --- voice -------------------------------------------------------------
+
+    def start_voice(self):
+        reply = self.ask(SPEAKER_ON, struct.pack("<4I", 0, ALAW, VOICE_PACKET, 0), SPEAKER_ON, timeout=5)
+        if any(reply[:4]):
+            raise PpcsError(f"the speaker did not start (code {struct.unpack('<I', reply[:4])[0]})")
+
+    def send_voice(self, packet):
+        """One packet of A-law sound, 8 kHz."""
+        self.session.write(VOICE, struct.pack("<4I", SOUND_MARK, len(packet), 0, ALAW) + packet)
+
+    def stop_voice(self):
+        self.send(SPEAKER_OFF, bytes(4))
