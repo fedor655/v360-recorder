@@ -20,6 +20,8 @@ import shutil
 import threading
 import zlib
 
+import mp4
+
 log = logging.getLogger("archive")
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 DAY_MS = 86_400_000
@@ -133,18 +135,19 @@ class Archive:
 
     def read(self, day, pieces, header=True):
         """Yield the header, if asked for, and the bytes of the pieces."""
-        source = name = None
+        source = name = promised = None
         try:
             for piece in pieces:
                 if piece.file != name:
                     if source:
                         source.close()
                     source, name = open(self.root / day / piece.file, "rb"), piece.file
+                    promised = source.read(piece.header)
                     if header:
-                        yield source.read(piece.header)
+                        yield promised
                         header = False
                 source.seek(piece.offset)
-                yield source.read(piece.size)
+                yield mp4.with_sound(promised, source.read(piece.size), piece.start, piece.length)
         finally:
             if source:
                 source.close()

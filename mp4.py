@@ -6,6 +6,7 @@ VIDEO, SOUND = 1, 2  # track numbers
 SOUND_RATE = 16_000
 SOUND_FRAME = 64  # ms: 1024 samples at this rate, a whole number on purpose
 _SOUND_CONFIG = bytes([0x14, 0x08])  # AAC-LC, 16 kHz, mono
+_SILENCE = bytes.fromhex("00c800802380")  # one frame of it with nothing to hear
 _MATRIX = struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
 
 
@@ -95,3 +96,12 @@ def fragment(sequence, start, samples, track=VIDEO):
 
 def sound_fragment(sequence, start, frames):
     return fragment(sequence, start, [(frame, SOUND_FRAME, True) for frame in frames], SOUND)
+
+
+def with_sound(header, piece, start, length):
+    """A piece without the sound its header promises gets silence: players wait for both, or skip it."""
+    end = struct.unpack_from(">I", piece)[0]  # the description of the pictures, then the pictures
+    end += struct.unpack_from(">I", piece, end)[0]
+    if end < len(piece) or b"mp4a" not in header:
+        return piece
+    return piece + sound_fragment(0, start, [_SILENCE] * -(-length // SOUND_FRAME))

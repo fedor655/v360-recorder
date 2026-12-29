@@ -46,11 +46,13 @@ def make_sound(seconds):
 class FakeCamera:
     """Hands out pictures 270 ms late and sound at once, as the real camera does."""
 
-    def __init__(self, video, sound, clock, silent=()):
+    def __init__(self, video, sound, clock, silent=(), stall=()):
         self.clock = clock
         events = [(i * STEP + 270, H264, i * STEP, data) for i, data in enumerate(video)]
         events += [(t, ALAW, t, sound[t * 8:t * 8 + 320]) for t in range(0, len(sound) // 8, 40)
                    if not (silent and silent[0] <= t < silent[1])]
+        if stall:  # nothing comes for a while, then everything in a rush, five times as fast as it was taken
+            events = [(max(e[0], stall[1] + (e[0] - stall[0]) / 5) if e[0] >= stall[0] else e[0], *e[1:]) for e in events]
         self.events = iter(sorted(events, key=lambda e: e[0]))
 
     def __call__(self):
@@ -65,14 +67,14 @@ class FakeCamera:
 
 
 class RecordingTest(unittest.TestCase):
-    def record(self, video, silent=()):
+    def record(self, video, silent=(), stall=()):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         lens = recorder.Lens("test", pathlib.Path(folder.name))
         clock = types.SimpleNamespace(now=NOON)
         real, recorder.time = recorder.time, types.SimpleNamespace(time=lambda: clock.now / 1000)
         sound = Sound(NOON - 1_000, lens.hear)
-        frames = FakeCamera(video, make_sound(len(video) * STEP // 1000), clock, silent)
+        frames = FakeCamera(video, make_sound(len(video) * STEP // 1000), clock, silent, stall)
         try:
             with self.assertRaises(PpcsError):
                 lens.record(frames, recorder.Clock(), sound, 1280, 720)
@@ -127,6 +129,42 @@ class RecordingTest(unittest.TestCase):
         heard = [i for i in range(0, len(samples) - 80, 80) if max(samples[i:i + 80]) > 1500]
         self.assertAlmostEqual(times[0] + heard[0] / 8, 12 * 3_600_000 + 10_000, delta=60)
         self.assertAlmostEqual(times[0] + heard[-1] / 8, 12 * 3_600_000 + 11_000, delta=80)
+
+    def test_a_stall_moves_neither_the_time_nor_the_sound(self):
+        archive = self.record(make_video("[1]nullsink;[y]null", 60), stall=(12_000, 27_000))
+        noon = 12 * 3_600_000
+        self.assertEqual(len(archive.ranges(DAY)), 1, "the recording has holes")
+        pieces = archive.select(DAY, 0, 86_400_000)
+        self.assertAlmostEqual(pieces[-1].start + pieces[-1].length, noon + 56_000, delta=300)
+        with open(archive.root / DAY / pieces[0].file, "rb") as f:
+            header, data = f.read(pieces[0].header), f.read()
+        self.assertIn(b"mp4a", header)
+        self.assertEqual(data.count(b"moof"), 2 * len(pieces), "a piece has no sound")
+        times = self.sound_times(b"".join(archive.read(DAY, pieces)))
+        self.assertEqual({b - a for a, b in zip(times, times[1:])}, {64}, "the sound has holes")
+
+    def test_a_piece_without_sound_gets_silence(self):
+        archive = self.record(make_video("[1]nullsink;[y]null", 14))
+        first = archive.select(DAY, 0, 86_400_000)[0]
+        with open(archive.root / DAY / first.file, "rb") as f:
+            header = f.read(first.header)
+            f.seek(first.offset)
+            piece = f.read(first.size)
+        self.assertEqual(recorder.mp4.with_sound(header, piece, first.start, first.length), piece)
+        mute = piece[:piece.index(b"moof", 8) - 4]
+        whole = header + recorder.mp4.with_sound(header, mute, first.start, first.length)
+        times = self.sound_times(whole)
+        self.assertEqual(times[0], first.start)
+        self.assertGreaterEqual(times[-1] + 64, first.start + first.length)
+        heard = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-vn", "-f", "s16le", "-"], input=whole, capture_output=True, check=True)
+        self.assertEqual(heard.stderr, b"")
+        self.assertEqual(max(memoryview(heard.stdout).cast("h")), 0)
+
+    def sound_times(self, video):
+        shown = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=pts", "-of", "csv=p=0", "-"],
+                               input=video, capture_output=True, check=True)
+        self.assertEqual(shown.stderr, b"")
+        return [int(t.strip(b",")) for t in shown.stdout.split()]
 
     def test_archive_survives_a_restart(self):
         archive = self.record(make_video("[1]nullsink;[y]null", 14))

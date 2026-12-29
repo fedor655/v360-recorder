@@ -18,6 +18,8 @@ log = logging.getLogger("recorder")
 FRAME = 80  # ms, used only when the real length of a frame is not known yet
 GAP = 1_000  # ms, a longer jump between the counter and the clock is a real break
 PICTURE_DELAY = 270  # ms the camera spends on a picture before sending it; sound comes at once
+RESTART = 10_000  # ms, a counter that steps back this far has started anew
+DRIFT = 100  # ms a minute, more than any camera's clock is off by
 
 
 class Clock:
@@ -25,16 +27,21 @@ class Clock:
 
     Frames come late by a varying amount but never early, so the least delayed
     ones show the true offset. Both lenses and the sound share one counter.
+    After a stall everything may be late by many seconds. It was still taken when
+    the counter says, so the offset stays.
     """
 
     def __init__(self):
         self.offset = self.least = None
         self.until = 0
+        self._last = {}  # the newest counter of each stream
         self._lock = threading.Lock()
 
-    def wall(self, counter, now, delay=0):
+    def wall(self, counter, now, stream, delay=0):
         with self._lock:
-            if self.offset is None or abs(now - counter - self.offset) > 10_000:
+            restarted = self._last.get(stream, counter) - counter > RESTART
+            self._last[stream] = counter
+            if self.offset is None or restarted:
                 self.offset, self.least, self.until = now - counter - delay, None, now + 60_000
             late = now - counter - self.offset
             if late < 0:
@@ -42,7 +49,7 @@ class Clock:
                 late = 0
             self.least = late if self.least is None else min(self.least, late)
             if now > self.until:
-                self.offset += self.least
+                self.offset += min(self.least, DRIFT)
                 self.least, self.until = None, now + 60_000
             return counter + self.offset
 
@@ -124,7 +131,7 @@ class Lens:
         self.motion = Motion(self.archive)
         self.codecs = None
         self.online = False
-        self._sound = collections.deque(maxlen=200)  # finished frames waiting for their piece: (wall, frame)
+        self._sound = collections.deque(maxlen=1000)  # finished frames waiting for their piece: (wall, frame)
         self._sound_from = 0  # time of day of the first sound frame that is not recorded yet
         self._midnight = None
         self._lock = threading.Lock()
@@ -171,7 +178,7 @@ class Lens:
             frame = frames()
             now = time.time() * 1000
             if frame.codec == ALAW and sound:
-                sound.add(clock.wall(frame.pts, now), frame.data)
+                sound.add(clock.wall(frame.pts, now, "sound"), frame.data)
             if frame.codec != H264:
                 continue
             nals = mp4.split_nals(frame.data)
@@ -182,16 +189,19 @@ class Lens:
             data = mp4.sample(nals)
             if not data or not (key or group):
                 continue
-            wall = clock.wall(frame.pts, now, PICTURE_DELAY)
+            wall = clock.wall(frame.pts, now, self, PICTURE_DELAY)
             if sound:
                 sound.keep_up(wall)
             newcomer = None
             if key:
                 new_day, target = day_and_ms(wall)
                 natural = start + frame.pts - first
-                if group and new_day == day and -GAP < target - natural < GAP:
-                    # Follow the clock in steps too small to notice, without a gap.
-                    new_start = natural + max(-20, min(20, target - natural))
+                ahead = natural - target
+                if group and new_day == day and natural > start and ahead > -GAP:
+                    # Follow the clock in steps too small to notice, without a gap. Pictures that came in a
+                    # rush can be ahead of it by more: then a group lasts up to a fifth less until it is caught.
+                    step = max(-20, min(20, -ahead)) if ahead < 200 else -min(ahead, (natural - start) // 5)
+                    new_start = natural + step
                     self._save(day, start, new_start, header, group)
                     follows = True
                 else:
@@ -222,7 +232,9 @@ class Lens:
     def _save(self, day, start, end, header, group):
         """Write a finished group. end is where the next one begins, if it follows directly."""
         length = max(end - start, len(group)) if end else self._length(group)
-        counters = [counter - group[0][1] for _, counter, _ in group] + [length]
+        natural = self._length(group)
+        shorter = length / natural if natural - length > FRAME // 2 else 1
+        counters = [int((counter - group[0][1]) * shorter) for _, counter, _ in group] + [length]
         samples = [
             (data, max(1, counters[i + 1] - counters[i]), key) for i, (data, _, key) in enumerate(group)
         ]

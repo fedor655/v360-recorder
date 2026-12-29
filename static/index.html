@@ -250,6 +250,7 @@ class Player extends Screen {
   constructor(...args) {
     super(...args);
     this.run = 0;
+    this.pulled = 0;
     this.mode = null;
     this.video.addEventListener('seeking', () => this.tick());
     setInterval(() => this.tick(), 200);
@@ -260,13 +261,14 @@ class Player extends Screen {
     this.run++;
     this.mode = null;
     this.reader?.cancel().catch(() => {});
+    this.wanted?.abort();
     this.video.pause();
   }
 
   async reset(codecs) {
     this.stop();
     const run = this.run;
-    Object.assign(this, { reader: null, queue: [], buffer: null, loading: false, ended: false, jump: null, other: null, absentUntil: 0, codecs });
+    Object.assign(this, { reader: null, wanted: null, queue: [], buffer: null, cut: false, ended: false, have: null, other: null, gap: 0, absentUntil: 0, codecs });
     const Source = window.ManagedMediaSource || window.MediaSource;
     const source = new Source();
     if (window.ManagedMediaSource) this.video.disableRemotePlayback = true;
@@ -285,6 +287,7 @@ class Player extends Screen {
   flush() {
     const buffer = this.buffer, now = this.video.currentTime;
     if (!buffer || buffer.updating) return;
+    if (this.cut) { buffer.abort(); this.cut = false; }  // forget a piece that broke off in the middle
     const old = this.video.buffered.length ? this.video.buffered.start(0) : Infinity;
     if (now - old > 150) return buffer.remove(old, now - 60);
     const data = this.queue.shift();
@@ -304,8 +307,7 @@ class Player extends Screen {
     this.mode = 'live';
     while (run === this.run) {
       try {
-        while (this.buffer.updating) await sleep(20);
-        this.buffer.abort();  // forget a piece cut off by the previous break
+        this.drop();
         const reader = this.reader = (await get(`/${this.lens + 1}/live`)).body.getReader();
         for (;;) {
           const { done, value } = await reader.read();
@@ -320,28 +322,41 @@ class Player extends Screen {
   }
 
   async open(day, time, codecs = state.lenses[this.lens].codecs || DEFAULT_CODECS) {
-    const run = await this.reset(codecs);
-    if (!run) return;
+    if (this.mode === 'live' && day === state.today && this.rangeAt(time)) {  // a little back, still at hand
+      this.run++;
+      this.reader?.cancel().catch(() => {});
+    } else if (!await this.reset(codecs)) return;
     this.mode = 'archive';
     this.day = day;
     this.seek(time);
   }
 
   seek(time) {
+    const range = this.rangeAt(time);
+    // "have" is the time up to which everything the server has is here. Another stretch at hand counts anew.
+    if (!range || this.have === null || this.have < range[0] - 0.6 || this.have > range[1] + 0.6) {
+      this.drop();
+      this.have = range && range[1];
+    }
     this.ended = false;
-    this.jump = this.other = null;
-    this.absentUntil = 0;
+    this.other = null;
+    this.gap = this.absentUntil = 0;
     this.video.currentTime = time;
   }
 
-  bufferedEnd(time) {
-    const b = this.video.buffered;
-    for (let i = 0; i < b.length; i++) if (b.start(i) - 0.15 <= time && time < b.end(i)) return b.end(i);
-    return null;
+  drop() {  // what is on its way is not needed any more, and must not hold up what is
+    this.wanted?.abort();
+    this.wanted = null;
+    this.queue = [];
+    this.cut = true;
   }
+
+  ranges() { const b = this.video.buffered; return Array.from(b, (_, i) => [b.start(i), b.end(i)]); }
+  rangeAt(time) { return this.ranges().find(([start, end]) => start - 0.15 <= time && time < end) ?? null; }
 
   tick() {
     if (!this.buffer) return;
+    if (this.queue.length) this.flush();
     if (this.mode === 'live') this.follow(); else if (this.mode === 'archive') this.fill();
   }
 
@@ -365,42 +380,52 @@ class Player extends Screen {
       if (main().time > this.absentUntil - 1) this.open(this.day, main().time);
       return;
     }
-    const video = this.video, t = video.currentTime, end = this.bufferedEnd(t);
-    // Browsers stop a little before the end of what they have, so leap early.
-    if (this.jump && t >= this.jump.from - 0.6 && t < this.jump.to && this.bufferedEnd(this.jump.to + 0.1)) {
-      video.currentTime = this.jump.to + 0.05;  // nothing was recorded in between
-      this.jump = null;
-      return;
+    const video = this.video, t = video.currentTime, range = this.rangeAt(t), have = this.have;
+    // Browsers stop a little before the end of what they have.
+    if (!range || range[1] - t < (video.readyState < 3 ? 0.6 : 0.15)) {
+      const next = this.ranges().find(([start]) => start > t && start < have);
+      if (next) { video.currentTime = next[0] + 0.05; return; }  // nothing to show in between
+      if (this.other) return this.open(this.day, Math.max(t, this.other.start), this.other.codecs);
+      if (this.gap) return this.absent(this.gap);
+      if (this.ended && !paused) return theEnd();
     }
-    if (this.other && (end === null || end - t < 0.6)) return this.open(this.day, Math.max(t, this.other.start), this.other.codecs);
     if (!paused && video.paused) this.play();
     const ahead = clamp(20 * state.speed, 20, 150);
-    if (this.loading || this.queue.length || this.ended || this.jump || this.other || (end !== null && end - t > ahead)) return;
-    const run = this.run, from = end ?? t;
-    this.loading = true;
+    const stock = this.ranges().reduce((sum, [start, end]) => sum + Math.max(0, Math.min(end, have) - Math.max(start, t)), 0);
+    if (this.wanted || this.queue.length || this.ended || this.other || this.gap || stock > ahead) return;
+    const run = this.run, from = have ?? t, wanted = this.wanted = new AbortController();
+    const current = () => run === this.run && wanted === this.wanted;
     try {
-      const begin = Math.round(from * 1000) + (end === null ? 0 : 5);
-      const answer = await get(`/${this.lens + 1}/media/${this.day}/${begin}-${begin + ahead * 1000}`);
-      if (run !== this.run) return;
+      const begin = Math.round(from * 1000) + (have === null ? 0 : 5);
+      // The first request is short: whatever is sent for nothing delays the next jump.
+      const long = have === null ? ahead / 2 : ahead;
+      const answer = await get(`/${this.lens + 1}/media/${this.day}/${begin}-${begin + long * 1000}`, { signal: wanted.signal });
+      if (!current()) return;
       if (answer.status === 204) {
-        if (this !== main()) return this.absent(DAY + 1);
-        this.ended = true;
-        const left = end === null ? 0 : (end - video.currentTime) * 1000 / video.playbackRate;
-        setTimeout(() => run === this.run && this.ended && theEnd(), left);
+        if (this === main()) this.ended = true;
+        else if (have !== null && this.day === state.today) await sleep(2000);  // the next piece is still being recorded
+        else this.gap = DAY + 1;
         return;
       }
-      const data = await answer.arrayBuffer();
-      if (run !== this.run) return;
       const start = Number(answer.headers.get('X-Start')) / 1000, codecs = answer.headers.get('X-Codecs');
-      if (this !== main() && start > from + 5) return this.absent(start);
-      if (codecs !== this.codecs) { this.other = { start, codecs }; return; }  // recorded differently, needs a new player
-      if (start > from + 0.15) this.jump = { from, to: start };
-      this.push(data);
-      this.notice('');
+      if (this !== main() && start > from + 5) { wanted.abort(); this.gap = start; return; }
+      if (codecs !== this.codecs) { wanted.abort(); this.other = { start, codecs }; return; }  // recorded differently, needs a new player
+      for (const reader = answer.body.getReader();;) {  // show it as it comes, not when all of it is here
+        const { done, value } = await reader.read();
+        if (!current()) return;
+        if (done) break;
+        this.push(value);
+        this.notice('');
+      }
+      this.have = Number(answer.headers.get('X-End')) / 1000;
     } catch (error) {
-      if (run === this.run) { this.notice('Нет связи с сервером, пробую ещё раз'); await sleep(2000); }
+      if (!current()) return;
+      this.queue = [];
+      this.cut = true;
+      this.notice('Нет связи с сервером, пробую ещё раз');
+      await sleep(2000);
     } finally {
-      if (run === this.run) this.loading = false;
+      if (current()) this.wanted = null;
     }
   }
 }
@@ -513,9 +538,11 @@ function show(view) {
 setInterval(() => {  // both pictures show the same moment
   const [first, second] = shown();
   if (!second || state.mode !== 'archive' || paused || !(first instanceof Player) || first.mode !== 'archive' || second.mode !== 'archive' || second.absentUntil) return;
-  const apart = second.time - first.time;
-  if (Math.abs(apart) > 1.5 && first.bufferedEnd(first.time) && second.bufferedEnd(first.time)) second.video.currentTime = first.time;
-  else second.video.playbackRate = state.speed * (Math.abs(apart) < 0.1 ? 1 : clamp(1 - apart * 0.3, 0.8, 1.25));
+  const apart = second.time - first.time, at = first.time, ready = second.rangeAt(at);
+  if (Math.abs(apart) > 1.5 * state.speed && first.rangeAt(at) && (ready || performance.now() - second.pulled > 5000)) {
+    second.pulled = performance.now();
+    second.seek(ready ? at : at + 0.7 * state.speed);  // it takes a moment to come
+  } else second.video.playbackRate = Math.min(16, state.speed * (Math.abs(apart) < 0.1 ? 1 : clamp(1 - apart * 0.3, 0.8, 1.25)));
 }, 400);
 
 async function pickDay(day) {
